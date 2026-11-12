@@ -1,12 +1,9 @@
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:to_do_app/res/routes/app_routes.dart';
-import 'package:to_do_app/view/sign%20up/sign_up.dart';
+import 'routes/app_routes.dart';
 
-void main()async{
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
   runApp(const MyApp());
 }
 
@@ -20,8 +17,8 @@ class MyApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
         useMaterial3: true,
       ),
-      getPages: AppRoutes.routes(),
+      initialRoute: AppRoutes.login,
+      getPages: AppRoutes.pages(),
     );
   }
 }
-
