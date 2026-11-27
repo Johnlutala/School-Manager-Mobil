@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../api/mobile_api.dart';
-import '../models/user.dart';
-import '../service/session_service.dart';
+import 'Parent/enfant.dart';
+import 'Parent/message_parent.dart';
+import 'Parent/profil_parent.dart';
 import 'dashboard_shell.dart';
+import 'dart:async';
 
 const _parentColor = Color(0xff7B4DD8);
 
@@ -16,470 +18,552 @@ class DashboardParent extends StatefulWidget {
 
 class _DashboardParentState extends State<DashboardParent> {
   final _api = MobileApi();
-  late Future<_ParentData> _future;
+
+  late Future<Map<String, dynamic>> _future;
+
+  int _selectedBottomIndex = 0;
+  Widget? _currentPage;
+
+  int _unreadMessages = 0;
+  Timer? _messagesTimer;
 
   @override
   void initState() {
     super.initState();
+
     _future = _load();
+
+    _refreshUnreadMessages();
+
+    // Actualisation automatique toutes les 15 secondes.
+    _messagesTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _refreshUnreadMessages(),
+    );
   }
 
-  Future<_ParentData> _load() async {
-    final results = await Future.wait<dynamic>([
-      const SessionService().currentUser(),
-      _api.parentProfile(),
-    ]);
-    return _ParentData(
-      results[0] as AppUser?,
-      results[1] as Map<String, dynamic>,
-    );
+  @override
+  void dispose() {
+    _messagesTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refreshUnreadMessages() async {
+    debugPrint('🔔 DEBUT VERIFICATION BADGE MESSAGES');
+    try {
+      final response = await _api.parentUnreadMessages();
+      debugPrint('🔔 REPONSE MESSAGES NON LUS : $response');
+      if (!mounted) return;
+
+      final data = response['data'] ?? response;
+
+      final count =
+          data is Map ? int.tryParse(data['nonLus']?.toString() ?? '') ?? 0 : 0;
+
+      if (count != _unreadMessages) {
+        setState(() {
+          _unreadMessages = count;
+        });
+      }
+    } catch (e) {
+      debugPrint('Erreur compteur messages non lus : $e');
+    }
+  }
+
+  Future<Map<String, dynamic>> _load() {
+    return _api.parentProfile();
   }
 
   Future<void> _refresh() async {
     final request = _load();
-    setState(() => _future = request);
-    await request;
+
+    setState(() {
+      _future = request;
+    });
+
+    try {
+      await request;
+    } catch (_) {
+      // FutureBuilder affiche l'erreur.
+    }
   }
 
-  void _openChild(Map<String, dynamic> child) {
-    final id = int.tryParse(child['id']?.toString() ?? '');
-    if (id == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Identifiant de l’élève invalide.')),
-      );
-      return;
+  void _open(Widget page) {
+    setState(() {
+      _currentPage = page;
+      _selectedBottomIndex = -1;
+    });
+  }
+
+  void _openMessages() {
+    debugPrint('CLIC : OUVERTURE DE LA MESSAGERIE');
+
+    setState(() {
+      _currentPage = const MessagesParentPage();
+      _selectedBottomIndex = 2;
+    });
+
+    _refreshUnreadMessages();
+  }
+
+  void _onBottomNavigation(
+    int index,
+    Map<String, dynamic> parent,
+  ) {
+    debugPrint('CLIC NAVIGATION : index = $index');
+
+    setState(() {
+      _selectedBottomIndex = index;
+
+      switch (index) {
+        case 0:
+          // ACCUEIL
+          _currentPage = null;
+          break;
+
+        case 1:
+          // ENFANTS
+          _currentPage = const EnfantsPage();
+          break;
+
+        case 2:
+          // MESSAGES
+          _currentPage = const MessagesParentPage();
+          break;
+
+        case 3:
+          // PROFIL
+          _currentPage = ProfilParentPage(
+            parent: parent,
+          );
+          break;
+      }
+    });
+
+    // Actualiser le compteur uniquement pour la messagerie.
+    if (index == 2) {
+      _refreshUnreadMessages();
     }
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => _ChildDetailsPage(child: child, childId: id),
-      ),
-    );
   }
 
   @override
-  Widget build(BuildContext context) => DashboardShell(
-        title: 'Espace parent',
-        color: _parentColor,
-        child: FutureBuilder<_ParentData>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(
-                child: CircularProgressIndicator(color: _parentColor),
-              );
-            }
-            if (snapshot.hasError) {
-              return DashboardError(
-                message: snapshot.error.toString(),
-                retry: () => setState(() => _future = _load()),
-              );
-            }
-
-            final data = snapshot.data!;
-            final parent = _record(data.profile, 'parent');
-            final children =
-                dashboardRecords(data.profile, ['enfants', 'eleves']);
-            final parentName = _fullName(parent);
-
-            return RefreshIndicator(
-              onRefresh: _refresh,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.only(bottom: 24),
-                children: [
-                  DashboardHeader(
-                    user: data.user,
-                    title: 'Suivi de mes enfants',
-                    subtitle: parentName.isEmpty
-                        ? 'Profil parent et dossiers scolaires'
-                        : 'Bonjour, $parentName',
-                    color: _parentColor,
-                    icon: Icons.family_restroom_rounded,
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: DashboardMetric(
-                            label: 'Enfants',
-                            value: dashboardText(
-                              data.profile,
-                              ['nombreEnfants'],
-                              fallback: '${children.length}',
-                            ),
-                            icon: Icons.child_care_rounded,
-                            color: _parentColor,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: DashboardMetric(
-                            label: 'Téléphone',
-                            value: dashboardText(
-                              parent,
-                              ['telephone'],
-                              fallback: 'Non renseigné',
-                            ),
-                            icon: Icons.phone_rounded,
-                            color: const Color(0xff16A9D6),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 17, 20, 4),
-                    child: Text(
-                      [
-                        dashboardText(parent, ['email'], fallback: ''),
-                        dashboardText(parent, ['adresse'], fallback: ''),
-                        dashboardText(parent, ['profession'], fallback: ''),
-                      ].where((value) => value.isNotEmpty).join(' • '),
-                      style: const TextStyle(
-                        color: Color(0xff667085),
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                  const _ParentSection(title: 'Mes enfants'),
-                  ...children.map(
-                    (child) => _ChildCard(
-                      child: child,
-                      onTap: () => _openChild(child),
-                    ),
-                  ),
-                  if (children.isEmpty)
-                    const _EmptyParent(
-                      'Aucun enfant n’est associé à ce compte.',
-                    ),
-                ],
+  Widget build(BuildContext context) {
+    return DashboardShell(
+      title: 'Espace parent',
+      color: _parentColor,
+      child: FutureBuilder<Map<String, dynamic>>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(
+              child: CircularProgressIndicator(
+                color: _parentColor,
               ),
             );
-          },
-        ),
-      );
+          }
+
+          if (snapshot.hasError) {
+            return DashboardError(
+              message: snapshot.error.toString(),
+              retry: _refresh,
+            );
+          }
+
+          final data = snapshot.data!;
+
+          final parent = data['parent'] is Map
+              ? Map<String, dynamic>.from(data['parent'] as Map)
+              : <String, dynamic>{};
+
+          final children = dashboardRecords(
+            data,
+            ['enfants'],
+          );
+
+          final name = [
+            'nom',
+            'postnom',
+            'prenom',
+          ]
+              .map(
+                (key) => dashboardText(
+                  parent,
+                  [key],
+                  fallback: '',
+                ),
+              )
+              .where((part) => part.isNotEmpty)
+              .join(' ');
+
+          return Column(
+            children: [
+              Expanded(
+                child: _currentPage ??
+                    RefreshIndicator(
+                      onRefresh: _refresh,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.only(bottom: 24),
+                        children: [
+                          // EN-TÊTE D'ACCUEIL
+                          Container(
+                            margin: const EdgeInsets.fromLTRB(
+                              20,
+                              18,
+                              20,
+                              10,
+                            ),
+                            padding: const EdgeInsets.all(22),
+                            decoration: BoxDecoration(
+                              color: const Color(0xff25324B),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(
+                                  Icons.family_restroom_rounded,
+                                  color: Colors.white,
+                                  size: 34,
+                                ),
+                                const SizedBox(height: 18),
+                                Text(
+                                  'Bonjour${name.isEmpty ? '' : ', $name'}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 21,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 9),
+                                const Text(
+                                  'Suivez la scolarité de vos enfants et échangez avec leur établissement.',
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                    height: 1.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                          // TITRE DES ACTIVITÉS
+                          const Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              20,
+                              22,
+                              20,
+                              14,
+                            ),
+                            child: Text(
+                              'Mes activités',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xff25324B),
+                              ),
+                            ),
+                          ),
+
+                          // MODULES EN GRILLE
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                            ),
+                            child: GridView.count(
+                              crossAxisCount: 2,
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              mainAxisSpacing: 10,
+                              crossAxisSpacing: 10,
+                              childAspectRatio: 1.60,
+                              children: [
+                                _ParentDashboardTile(
+                                  title: 'Mes enfants',
+                                  icon: Icons.family_restroom_rounded,
+                                  color: _parentColor,
+                                  onTap: () => _open(
+                                    const EnfantsPage(),
+                                  ),
+                                ),
+                                _ParentDashboardTile(
+                                  title: 'Messagerie',
+                                  icon: Icons.chat_bubble_rounded,
+                                  color: const Color(0xff168CDB),
+                                  onTap: _openMessages,
+                                ),
+                                _ParentDashboardTile(
+                                  title: 'Mon profil',
+                                  icon: Icons.person_rounded,
+                                  color: const Color(0xff159B78),
+                                  onTap: () => _open(
+                                    ProfilParentPage(
+                                      parent: parent,
+                                    ),
+                                  ),
+                                ),
+                                _ParentDashboardTile(
+                                  title: 'Suivi scolaire',
+                                  icon: Icons.school_rounded,
+                                  color: const Color(0xffE58A25),
+                                  onTap: () => _open(
+                                    const EnfantsPage(),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                          const SizedBox(height: 20),
+
+                          // MESSAGE D'INFORMATION
+                          Container(
+                            margin: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                            ),
+                            padding: const EdgeInsets.all(15),
+                            decoration: BoxDecoration(
+                              color: const Color(0xffF1ECFA),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: const Row(
+                              children: [
+                                Icon(
+                                  Icons.lightbulb_outline_rounded,
+                                  color: _parentColor,
+                                  size: 25,
+                                ),
+                                SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    'Accompagnez vos enfants vers la réussite scolaire en restant informé de leur parcours.',
+                                    style: TextStyle(
+                                      color: Color(0xff344054),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      height: 1.5,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+              ),
+
+              // BARRE DE NAVIGATION INFÉRIEURE
+              _ParentBottomNavigation(
+                selectedIndex: _selectedBottomIndex,
+                unreadMessages: _unreadMessages,
+                onTap: (index) {
+                  _onBottomNavigation(
+                    index,
+                    parent,
+                  );
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
 }
 
-class _ParentData {
-  const _ParentData(this.user, this.profile);
+// CARTE DES MODULES
 
-  final AppUser? user;
-  final Map<String, dynamic> profile;
-}
+class _ParentDashboardTile extends StatelessWidget {
+  const _ParentDashboardTile({
+    required this.title,
+    required this.icon,
+    required this.color,
+    required this.onTap,
+  });
 
-class _ChildCard extends StatelessWidget {
-  const _ChildCard({required this.child, required this.onTap});
-
-  final Map<String, dynamic> child;
+  final String title;
+  final IconData icon;
+  final Color color;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final name = _fullName(child);
-    final school = _record(child, 'ecole');
-    final classroom = _record(child, 'classe');
-    final details = [
-      dashboardText(classroom, ['nom'], fallback: ''),
-      dashboardText(child, ['option'], fallback: ''),
-      dashboardText(school, ['nom'], fallback: ''),
-    ].where((value) => value.isNotEmpty).join(' • ');
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 5),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: ListTile(
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(13),
+      child: InkWell(
         onTap: onTap,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-        leading: CircleAvatar(
-          backgroundColor: const Color(0xffEEE8FF),
-          foregroundColor: _parentColor,
-          child: Text(name.isEmpty ? 'É' : name.characters.first.toUpperCase()),
+        borderRadius: BorderRadius.circular(13),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(
+              color: const Color(0xffE9EDF4),
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 5,
+            vertical: 7,
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 23,
+                color: color,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xff344054),
+                ),
+              ),
+            ],
+          ),
         ),
-        title: Text(
-          name.isEmpty ? 'Élève' : name,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-        subtitle: Text(
-          details.isEmpty
-              ? dashboardText(child, ['matricule'], fallback: 'Dossier scolaire')
-              : details,
-        ),
-        trailing: const Icon(Icons.chevron_right_rounded),
       ),
     );
   }
 }
 
-class _ChildDetailsPage extends StatefulWidget {
-  const _ChildDetailsPage({required this.child, required this.childId});
+// BARRE DE NAVIGATION INFÉRIEURE
 
-  final Map<String, dynamic> child;
-  final int childId;
+class _ParentBottomNavigation extends StatelessWidget {
+  const _ParentBottomNavigation({
+    required this.selectedIndex,
+    required this.unreadMessages,
+    required this.onTap,
+  });
 
-  @override
-  State<_ChildDetailsPage> createState() => _ChildDetailsPageState();
-}
+  final int selectedIndex;
+  final int unreadMessages;
+  final ValueChanged<int> onTap;
 
-class _ChildDetailsPageState extends State<_ChildDetailsPage> {
-  final _api = MobileApi();
-  late Future<Map<String, dynamic>> _future;
-
-  @override
-  void initState() {
-    super.initState();
-    _future = _api.parentChild(widget.childId);
-  }
-
-  Future<void> _refresh() async {
-    final request = _api.parentChild(widget.childId);
-    setState(() => _future = request);
-    await request;
-  }
+  static const _items = [
+    _BottomItem('Accueil', Icons.home_rounded),
+    _BottomItem('Enfants', Icons.family_restroom_rounded),
+    _BottomItem('Messages', Icons.chat_bubble_rounded),
+    _BottomItem('Profil', Icons.person_rounded),
+  ];
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        backgroundColor: const Color(0xffF5F7FB),
-        appBar: AppBar(
-          title: const Text('Dossier scolaire'),
-          backgroundColor: Colors.white,
-          foregroundColor: const Color(0xff172033),
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(
+          top: BorderSide(
+            color: Color(0xffE9EDF4),
+          ),
         ),
-        body: FutureBuilder<Map<String, dynamic>>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(
-                child: CircularProgressIndicator(color: _parentColor),
-              );
-            }
-            if (snapshot.hasError) {
-              return DashboardError(
-                message: snapshot.error.toString(),
-                retry: () => setState(
-                  () => _future = _api.parentChild(widget.childId),
-                ),
-              );
-            }
+      ),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: List.generate(
+            _items.length,
+            (index) {
+              final item = _items[index];
+              final selected = selectedIndex == index;
 
-            final dossier = snapshot.data!;
-            final child = _record(dossier, 'eleve');
-            final timetable = dashboardRecords(
-              dossier,
-              ['emploiDuTemps', 'creneaux'],
-            );
-            final attendance = dashboardRecords(
-              dossier,
-              ['presences', 'présences'],
-            );
-            final grades = dashboardRecords(dossier, ['notes']);
-            final name = _fullName(child).isEmpty
-                ? _fullName(widget.child)
-                : _fullName(child);
-
-            return RefreshIndicator(
-              onRefresh: _refresh,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.only(bottom: 24),
-                children: [
-                  DashboardHeader(
-                    user: null,
-                    title: name.isEmpty ? 'Profil de l’élève' : name,
-                    subtitle: [
-                      dashboardText(
-                        _record(child, 'classe'),
-                        ['nom'],
-                        fallback: dashboardText(child, ['classe'], fallback: ''),
-                      ),
-                      dashboardText(child, ['matricule'], fallback: ''),
-                    ].where((value) => value.isNotEmpty).join(' • '),
-                    color: _parentColor,
-                    icon: Icons.school_rounded,
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Row(
+              return Expanded(
+                child: InkWell(
+                  onTap: () => onTap(index),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 9,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Expanded(
-                          child: DashboardMetric(
-                            label: 'Cours',
-                            value: '${timetable.length}',
-                            icon: Icons.calendar_month_rounded,
-                            color: const Color(0xff3498DB),
-                          ),
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Icon(
+                              item.icon,
+                              size: 21,
+                              color: selected
+                                  ? _parentColor
+                                  : const Color(0xff98A2B3),
+                            ),
+                            if (index == 2 && unreadMessages > 0)
+                              Positioned(
+                                right: -11,
+                                top: -7,
+                                child: Container(
+                                  constraints: const BoxConstraints(
+                                    minWidth: 17,
+                                    minHeight: 17,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xffE53935),
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 1.2,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    unreadMessages > 99
+                                        ? '99+'
+                                        : unreadMessages.toString(),
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: DashboardMetric(
-                            label: 'Présences',
-                            value: '${attendance.length}',
-                            icon: Icons.event_available_rounded,
-                            color: const Color(0xff16A9D6),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: DashboardMetric(
-                            label: 'Notes',
-                            value: '${grades.length}',
-                            icon: Icons.grade_rounded,
-                            color: _parentColor,
+                        const SizedBox(height: 3),
+                        Text(
+                          item.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight:
+                                selected ? FontWeight.w800 : FontWeight.w500,
+                            color: selected
+                                ? _parentColor
+                                : const Color(0xff667085),
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const _ParentSection(title: 'Emploi du temps'),
-                  ...timetable.map((slot) => _ChildScheduleCard(slot: slot)),
-                  if (timetable.isEmpty)
-                    const _EmptyParent('Aucun créneau disponible.'),
-                  const _ParentSection(title: 'Présences validées'),
-                  ...attendance.take(20).map(
-                        (presence) => _ChildPresenceCard(item: presence),
-                      ),
-                  if (attendance.isEmpty)
-                    const _EmptyParent('Aucune présence validée disponible.'),
-                  const _ParentSection(title: 'Notes validées'),
-                  ...grades.map((grade) => _ChildGradeCard(item: grade)),
-                  if (grades.isEmpty)
-                    const _EmptyParent('Aucune note validée disponible.'),
-                ],
-              ),
-            );
-          },
-        ),
-      );
-}
-
-class _ChildScheduleCard extends StatelessWidget {
-  const _ChildScheduleCard({required this.slot});
-
-  final Map<String, dynamic> slot;
-
-  @override
-  Widget build(BuildContext context) => Card(
-        margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-        child: ListTile(
-          leading: const Icon(Icons.menu_book_rounded, color: _parentColor),
-          title: Text(
-            dashboardText(slot, ['cours', 'matiere'], fallback: 'Cours'),
+                ),
+              );
+            },
           ),
-          subtitle: Text(
-            '${dashboardText(slot, ['jour'])} • '
-            '${dashboardText(slot, ['heureDebut'])} – '
-            '${dashboardText(slot, ['heureFin'])}'
-            '${dashboardText(slot, ['professeur'], fallback: '').isEmpty ? '' : ' • ${dashboardText(slot, ['professeur'])}'}',
-          ),
-          trailing: Text(
-            dashboardText(slot, ['classe'], fallback: ''),
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-        ),
-      );
-}
-
-class _ChildPresenceCard extends StatelessWidget {
-  const _ChildPresenceCard({required this.item});
-
-  final Map<String, dynamic> item;
-
-  @override
-  Widget build(BuildContext context) {
-    final status = dashboardText(item, ['statut'], fallback: '—');
-    final color = status.toLowerCase().contains('absent')
-        ? const Color(0xffD04B4B)
-        : status.toLowerCase().contains('présent') ||
-                status.toLowerCase().contains('present')
-            ? const Color(0xff159A6B)
-            : const Color(0xffD99018);
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-      child: ListTile(
-        leading: Icon(Icons.event_available_rounded, color: color),
-        title: Text(dashboardText(item, ['date'])),
-        subtitle: Text(
-          [
-            dashboardText(item, ['heureArrivee'], fallback: ''),
-            dashboardText(item, ['observation'], fallback: ''),
-          ].where((value) => value.isNotEmpty).join(' • '),
-        ),
-        trailing: Text(
-          status,
-          style: TextStyle(color: color, fontWeight: FontWeight.w700),
         ),
       ),
     );
   }
 }
 
-class _ChildGradeCard extends StatelessWidget {
-  const _ChildGradeCard({required this.item});
-
-  final Map<String, dynamic> item;
-
-  @override
-  Widget build(BuildContext context) => Card(
-        margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-        child: ListTile(
-          leading: const Icon(Icons.grade_rounded, color: _parentColor),
-          title: Text(
-            dashboardText(item, ['evaluation'], fallback: 'Évaluation'),
-          ),
-          subtitle: Text(dashboardText(item, ['cours'], fallback: 'Cours')),
-          trailing: Text(
-            '${dashboardText(item, ['cote'])}/${dashboardText(item, ['bareme'])}',
-            style: const TextStyle(fontWeight: FontWeight.w800),
-          ),
-        ),
-      );
-}
-
-class _ParentSection extends StatelessWidget {
-  const _ParentSection({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 24, 20, 9),
-        child: Text(
-          title,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-        ),
-      );
-}
-
-class _EmptyParent extends StatelessWidget {
-  const _EmptyParent(this.message);
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.all(22),
-        child: Text(
-          message,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: Color(0xff667085)),
-        ),
-      );
-}
-
-Map<String, dynamic> _record(Map<String, dynamic> parent, String key) {
-  final value = parent[key];
-  return value is Map ? Map<String, dynamic>.from(value) : const {};
-}
-
-String _fullName(Map<String, dynamic> data) {
-  final provided = dashboardText(
-    data,
-    ['nomComplet', 'fullName', 'name'],
-    fallback: '',
+class _BottomItem {
+  const _BottomItem(
+    this.label,
+    this.icon,
   );
-  if (provided.isNotEmpty) return provided;
-  return [
-    data['nom'],
-    data['postnom'],
-    data['prenom'],
-  ].where((part) => part != null && part.toString().trim().isNotEmpty).join(' ');
+
+  final String label;
+  final IconData icon;
 }

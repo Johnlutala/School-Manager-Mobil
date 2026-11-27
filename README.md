@@ -34,12 +34,23 @@ Après connexion, le JWT est envoyé aux routes mobiles avec `Authorization: Bea
 
 ### Espaces mobiles connectés
 
-- **Parent** : profil et liste des enfants, puis dossier de chaque enfant (emploi du temps, présences validées et notes).
+- **Parent** : profil, liste des enfants et dossier de chacun (emploi du temps, présences et notes validées). Le bulletin reste indisponible en attendant sa publication par le backend. La messagerie permet d'échanger avec la direction de chaque école liée aux enfants ; l'actualisation est manuelle.
 - **Élève** : dossier scolaire, emploi du temps, notes validées et présences.
 - **Professeur** : consultation/saisie des cotations et création, modification et soumission des préparations.
 - **Direction / administrateur** : validation des cotations et préparations, consultation des utilisateurs, calcul et consultation des bulletins annuels.
 
 Les écrans de saisie de cotations et de bulletins demandent les identifiants utilisés par l’API (cours, évaluation, élève, école et année scolaire). L’API actuelle expose la liste des utilisateurs en lecture seule.
+
+La messagerie parent nécessite le déploiement des routes Symfony correspondantes et l'exécution de la migration `Version20261123010000` sur le serveur. Dans l'interface web, la direction accède aux conversations depuis « Messages des parents ». Les comptes `ROLE_ADMIN` y ont accès, conformément au périmètre administratif existant ; les parents n'accèdent qu'aux écoles de leurs enfants. En production, déployer les deux projets et sauvegarder la base avant toute migration.
+
+Après vérification des migrations en attente et sauvegarde de la base, lancer depuis le projet Symfony :
+
+```powershell
+php bin\console doctrine:migrations:status
+php bin\console doctrine:migrations:migrate
+```
+
+Cette commande applique **toutes** les migrations en attente. Elle n'a pas été exécutée automatiquement.
 
 ## Organisation du code
 

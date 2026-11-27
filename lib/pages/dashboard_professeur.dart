@@ -24,11 +24,28 @@ class _DashboardProfesseurState extends State<DashboardProfesseur> {
 
   late Future<_TeacherData> _future;
   int _selectedBottomIndex = 0;
+  int _unreadMessages = 0;
 
   @override
   void initState() {
     super.initState();
     _future = _load();
+    _refreshUnreadMessages();
+  }
+
+  Future<void> _refreshUnreadMessages() async {
+    try {
+      final response = await _api.teacherMessages();
+
+      if (!mounted) return;
+
+      setState(() {
+        _unreadMessages =
+            int.tryParse(response['nonLus']?.toString() ?? '') ?? 0;
+      });
+    } catch (e) {
+      debugPrint('Erreur chargement messages non lus : $e');
+    }
   }
 
   Future<_TeacherData> _load() async {
@@ -132,31 +149,38 @@ class _DashboardProfesseurState extends State<DashboardProfesseur> {
 
       switch (index) {
         case 0:
-          // Profil
-          _currentPage = ProfilProfesseurPage(
-            teacher: teacher,
-          );
+          // ACCUEIL
+          _currentPage = null;
           break;
 
         case 1:
-          // Messages
-          _currentPage = const MessagesProfesseurPage();
+          // MESSAGES
+          _currentPage = MessagesProfesseurPage(
+            onUnreadCountChanged: (count) {
+              if (!mounted) return;
+
+              setState(() {
+                _unreadMessages = count;
+              });
+            },
+          );
           break;
 
         case 2:
-          // Horaire
+          // HORAIRE
           _currentPage = EmploiDuTempsPage(
             schedule: schedule,
           );
           break;
 
         case 3:
-          // Accueil
-          _currentPage = null;
+          // PROFIL
+          _currentPage = ProfilProfesseurPage(
+            teacher: teacher,
+          );
           break;
       }
     });
-    
   }
 
   @override
@@ -231,56 +255,85 @@ class _DashboardProfesseurState extends State<DashboardProfesseur> {
                       onRefresh: _refresh,
                       child: ListView(
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.only(
-                          bottom: 20,
-                        ),
+                        padding: const EdgeInsets.only(bottom: 24),
                         children: [
-                          DashboardHeader(
-                            user: data.user,
-                            title: 'Bienvenue',
-                            subtitle: subtitle,
-                            color: _teacherPrimary,
-                            icon: Icons.co_present_rounded,
-                          ),
-                          const Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              20,
-                              20,
-                              20,
-                              12,
+                          // EN-TÊTE D'ACCUEIL
+                          Container(
+                            margin: const EdgeInsets.fromLTRB(20, 18, 20, 10),
+                            padding: const EdgeInsets.all(22),
+                            decoration: BoxDecoration(
+                              color: const Color(0xff25324B),
+                              borderRadius: BorderRadius.circular(20),
                             ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Bonjour et bienvenue',
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const SizedBox(height: 7),
+                                Text(
+                                  '${data.user?.firstname ?? ''} ${data.user?.lastname ?? ''}'
+                                          .trim()
+                                          .isEmpty
+                                      ? data.user?.username ?? 'Professeur'
+                                      : '${data.user?.firstname ?? ''} ${data.user?.lastname ?? ''}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 21,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 9),
+                                Text(
+                                  subtitle,
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                          // TITRE DES ACTIVITÉS
+                          const Padding(
+                            padding: EdgeInsets.fromLTRB(20, 22, 20, 14),
                             child: Text(
-                              'Dashboard',
+                              'Mes activités',
                               style: TextStyle(
                                 fontSize: 17,
                                 fontWeight: FontWeight.w800,
-                                color: Color(0xff263248),
+                                color: Color(0xff25324B),
                               ),
                             ),
                           ),
+
+                          // MODULES
                           Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
                             child: GridView.count(
-                              crossAxisCount: 3,
+                              crossAxisCount: 2,
                               shrinkWrap: true,
                               physics: const NeverScrollableScrollPhysics(),
                               mainAxisSpacing: 10,
                               crossAxisSpacing: 10,
-                              childAspectRatio: .94,
+                              childAspectRatio: 1.60,
                               children: [
-                              
                                 _DashboardTile(
-                                  title: 'Charge horaire',
+                                  title: 'Mon horaire',
                                   icon: Icons.calendar_month_rounded,
-                                  color: const Color(0xff1769E8),
+                                  color: const Color(0xff356AE6),
                                   onTap: () => _showSchedule(schedule),
                                 ),
                                 _DashboardTile(
                                   title: 'Mes classes',
                                   icon: Icons.groups_rounded,
-                                  color: const Color(0xff7256D9),
+                                  color: const Color(0xff607D8B),
                                   onTap: () => _open(
                                     MesClassesPage(
                                       schedule: schedule,
@@ -289,56 +342,84 @@ class _DashboardProfesseurState extends State<DashboardProfesseur> {
                                   ),
                                 ),
                                 _DashboardTile(
-                                  title: 'Cotations',
-                                  icon: Icons.assignment_rounded,
-                                  color: const Color(0xffF07824),
+                                  title: 'Gestion des notes',
+                                  icon: Icons.edit_note_rounded,
+                                  color: const Color(0xffE58A25),
                                   onTap: () => _open(
                                     const TeacherGradesPage(),
                                   ),
                                 ),
                                 _DashboardTile(
-                                  title: 'Préparations cours',
+                                  title: 'Préparations',
                                   icon: Icons.menu_book_rounded,
                                   color: const Color(0xff168CDB),
                                   onTap: () => _open(
                                     const TeacherPreparationsPage(),
                                   ),
                                 ),
-
                                 _DashboardTile(
                                   title: 'Annonces',
                                   icon: Icons.campaign_rounded,
-                                  color: const Color(0xffF5A000),
+                                  color: const Color(0xffD69B18),
                                   onTap: () => _showModule(
                                     'Annonces',
-                                    'Les communications de la direction '
-                                        'apparaîtront dans cet espace.',
+                                    'Les communications de la direction apparaîtront dans cet espace.',
                                     Icons.campaign_rounded,
                                   ),
                                 ),
-
                                 _DashboardTile(
-                                  title: 'Contact',
-                                  icon: Icons.call_rounded,
-                                  color: const Color(0xff13A66B),
+                                  title: 'Assistance',
+                                  icon: Icons.support_agent_rounded,
+                                  color: const Color(0xff159B78),
                                   onTap: () => _showModule(
-                                    'Contact',
-                                    'Les coordonnées de votre '
-                                        'établissement pourront être '
-                                        'affichées ici.',
-                                    Icons.call_rounded,
+                                    'Assistance',
+                                    'Retrouvez ici les coordonnées et les informations de contact de votre établissement.',
+                                    Icons.support_agent_rounded,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(height: 18),
+
+                          const SizedBox(height: 20),
+
+                          // MESSAGE PÉDAGOGIQUE
+                          Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 14),
+                            padding: const EdgeInsets.all(15),
+                            decoration: BoxDecoration(
+                              color: const Color(0xffEAF0F8),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: const Row(
+                              children: [
+                                Icon(
+                                  Icons.lightbulb_outline_rounded,
+                                  color: Color(0xff25324B),
+                                  size: 25,
+                                ),
+                                SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    'Enseigner, accompagner et faire réussir chaque élève.',
+                                    style: TextStyle(
+                                      color: Color(0xff344054),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      height: 1.5,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
                     ),
               ),
               _TeacherBottomNavigation(
                 selectedIndex: _selectedBottomIndex,
+                unreadCount: _unreadMessages,
                 onTap: (index) {
                   _onBottomNavigation(
                     index,
@@ -403,14 +484,14 @@ class _DashboardTile extends StatelessWidget {
           ),
           padding: const EdgeInsets.symmetric(
             horizontal: 5,
-            vertical: 11,
+            vertical: 7,
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
                 icon,
-                size: 27,
+                size: 23,
                 color: color,
               ),
               const SizedBox(height: 8),
@@ -439,14 +520,15 @@ class _TeacherBottomNavigation extends StatelessWidget {
   const _TeacherBottomNavigation({
     required this.selectedIndex,
     required this.onTap,
+    required this.unreadCount,
   });
 
   final int selectedIndex;
   final ValueChanged<int> onTap;
+  final int unreadCount;
 
   static const _items = [
-
-     _BottomItem(
+    _BottomItem(
       'Accueil',
       Icons.home_rounded,
     ),
@@ -458,11 +540,10 @@ class _TeacherBottomNavigation extends StatelessWidget {
       'Horaire',
       Icons.calendar_month_rounded,
     ),
-     _BottomItem(
+    _BottomItem(
       'Profil',
       Icons.person_rounded,
     ),
-   
   ];
 
   @override
@@ -495,12 +576,49 @@ class _TeacherBottomNavigation extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          item.icon,
-                          size: 21,
-                          color: selected
-                              ? _teacherPrimary
-                              : const Color(0xff98A2B3),
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Icon(
+                              item.icon,
+                              size: 21,
+                              color: selected
+                                  ? _teacherPrimary
+                                  : const Color(0xff98A2B3),
+                            ),
+                            if (index == 1 && unreadCount > 0)
+                              Positioned(
+                                right: -11,
+                                top: -8,
+                                child: Container(
+                                  constraints: const BoxConstraints(
+                                    minWidth: 17,
+                                    minHeight: 17,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xffE53935),
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    unreadCount > 99 ? '99+' : '$unreadCount',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                         const SizedBox(height: 3),
                         Text(

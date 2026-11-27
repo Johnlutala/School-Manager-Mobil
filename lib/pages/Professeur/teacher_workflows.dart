@@ -474,22 +474,7 @@ class _TeacherGradesPageState extends State<TeacherGradesPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: const Color(0xffF5F7FB),
-        appBar: AppBar(
-          title: const Text(
-            'Cotations',
-            style: TextStyle(fontWeight: FontWeight.w700),
-          ),
-          backgroundColor: Colors.white,
-          foregroundColor: const Color(0xff172033),
-          elevation: 0,
-          actions: [
-            IconButton(
-              tooltip: 'Actualiser',
-              onPressed: _refresh,
-              icon: const Icon(Icons.refresh_rounded),
-            ),
-          ],
-        ),
+        
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () async {
             final result = await Navigator.push<bool>(

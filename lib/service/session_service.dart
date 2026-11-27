@@ -6,6 +6,7 @@ class SessionService {
   const SessionService();
 
   static const _tokenKey = 'TOKEN';
+  static const _refreshTokenKey = 'REFRESH_TOKEN';
   static const _userKey = 'USER';
 
   Future<void> saveSession(String token, AppUser user) async {
@@ -15,6 +16,18 @@ class SessionService {
     await preferences.setString('NAME', user.firstname);
     await preferences.setString('EMAIL', user.username);
     await preferences.setString('NODE', user.id);
+  }
+
+  /// 🔑 Sauvegarder le Refresh Token pour le renouvellement automatique
+  Future<void> saveRefreshToken(String refreshToken) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(_refreshTokenKey, refreshToken);
+  }
+
+  /// 🔑 Récupérer le Refresh Token
+  Future<String?> refreshToken() async {
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.getString(_refreshTokenKey);
   }
 
   Future<bool> hasSession() async {
@@ -48,3 +61,4 @@ class SessionService {
     await preferences.clear();
   }
 }
+
