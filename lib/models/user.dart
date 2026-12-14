@@ -20,7 +20,10 @@ class AppUser {
         .map((role) => role.toLowerCase().replaceAll(RegExp(r'[^a-z]'), ''))
         .toList();
 
-    if (roleNames.any((role) => role.contains('admin'))) return 'admin';
+    if (roleNames.any((role) =>
+        role.contains('admin') || role.contains('promoteur'))) {
+      return 'admin';
+    }
     if (roleNames.any(
       (role) => role.contains('parent') || role.contains('tuteur'),
     )) {
@@ -30,6 +33,15 @@ class AppUser {
       (role) => role.contains('professeur') || role.contains('enseignant'),
     )) {
       return 'professeur';
+    }
+    if (roleNames.any((role) => [
+          'personnel',
+          'roleagent',
+          'roleprefet',
+          'roledirecteur',
+          'rolecaissier',
+        ].contains(role))) {
+      return 'personnel';
     }
     return 'eleve';
   }

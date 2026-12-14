@@ -11,9 +11,10 @@ const _textDark = Color(0xff25324B);
 const _muted = Color(0xff667085);
 
 class MessagesParentPage extends StatefulWidget {
-  const MessagesParentPage({super.key, this.api});
+  const MessagesParentPage({super.key, this.api, this.isParent = true});
 
   final MobileApi? api;
+  final bool isParent;
 
   @override
   State<MessagesParentPage> createState() => _MessagesParentPageState();
@@ -22,7 +23,11 @@ class MessagesParentPage extends StatefulWidget {
 class _MessagesParentPageState extends State<MessagesParentPage> {
   late final MobileApi _api = widget.api ?? MobileApi();
 
-  late Future<Map<String, dynamic>> _schools = _api.parentMessageSchools();
+  late Future<Map<String, dynamic>> _schools = _loadSchools();
+
+  Future<Map<String, dynamic>> _loadSchools() => widget.isParent
+      ? _api.parentMessageSchools()
+      : _api.schoolMessageSchools();
 
   Map<String, dynamic>? _selectedSchool;
 
@@ -42,7 +47,7 @@ class _MessagesParentPageState extends State<MessagesParentPage> {
             message: snapshot.error.toString(),
             retry: () {
               setState(() {
-                _schools = _api.parentMessageSchools();
+                _schools = _loadSchools();
               });
             },
           );
@@ -55,7 +60,7 @@ class _MessagesParentPageState extends State<MessagesParentPage> {
             child: Padding(
               padding: EdgeInsets.all(24),
               child: Text(
-                'Aucune école associée à vos enfants pour le moment.',
+                'Aucune école associée à votre compte pour le moment.',
                 textAlign: TextAlign.center,
               ),
             ),
@@ -77,6 +82,7 @@ class _MessagesParentPageState extends State<MessagesParentPage> {
           return _Conversation(
             key: ValueKey(id),
             api: _api,
+            isParent: widget.isParent,
             schoolId: id,
             schoolName:
                 dashboardText(school, ['nom'], fallback: 'Établissement'),
@@ -164,7 +170,7 @@ class _SchoolList extends StatelessWidget {
                 ),
                 leading: CircleAvatar(
                   radius: 27,
-                  backgroundColor: _green.withOpacity(.12),
+                  backgroundColor: _green.withValues(alpha: .12),
                   child: const Icon(
                     Icons.school_rounded,
                     color: _green,
@@ -215,12 +221,14 @@ class _Conversation extends StatefulWidget {
     required this.api,
     required this.schoolId,
     required this.schoolName,
+    required this.isParent,
     this.onBack,
   });
 
   final MobileApi api;
   final int schoolId;
   final String schoolName;
+  final bool isParent;
   final VoidCallback? onBack;
 
   @override
@@ -231,8 +239,11 @@ class _ConversationState extends State<_Conversation> {
   final _controller = TextEditingController();
   final _focusNode = FocusNode();
 
-  late Future<Map<String, dynamic>> _messages =
-      widget.api.parentMessages(widget.schoolId);
+  late Future<Map<String, dynamic>> _messages = _loadMessages();
+
+  Future<Map<String, dynamic>> _loadMessages() => widget.isParent
+      ? widget.api.parentMessages(widget.schoolId)
+      : widget.api.schoolMessages(widget.schoolId);
 
   bool _sending = false;
 
@@ -248,7 +259,7 @@ class _ConversationState extends State<_Conversation> {
         if (!mounted || _sending) return;
 
         setState(() {
-          _messages = widget.api.parentMessages(widget.schoolId);
+          _messages = _loadMessages();
         });
       },
     );
@@ -264,7 +275,7 @@ class _ConversationState extends State<_Conversation> {
 
   void _reload() {
     setState(() {
-      _messages = widget.api.parentMessages(widget.schoolId);
+      _messages = _loadMessages();
     });
   }
 
@@ -276,17 +287,18 @@ class _ConversationState extends State<_Conversation> {
     setState(() => _sending = true);
 
     try {
-      await widget.api.sendParentMessage(
-        widget.schoolId,
-        content,
-      );
+      if (widget.isParent) {
+        await widget.api.sendParentMessage(widget.schoolId, content);
+      } else {
+        await widget.api.sendSchoolMessage(widget.schoolId, content);
+      }
 
       if (!mounted) return;
 
       _controller.clear();
 
       setState(() {
-        _messages = widget.api.parentMessages(widget.schoolId);
+        _messages = _loadMessages();
       });
     } catch (error, stackTrace) {
       debugPrint('ERREUR ENVOI MESSAGE PARENT : $error');
@@ -431,7 +443,7 @@ class _ConversationState extends State<_Conversation> {
                       margin: const EdgeInsets.all(25),
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(.85),
+                        color: Colors.white.withValues(alpha: .85),
                         borderRadius: BorderRadius.circular(18),
                       ),
                       child: const Column(
@@ -612,7 +624,7 @@ class _MessageBubble extends StatelessWidget {
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(.045),
+              color: Colors.black.withValues(alpha: .045),
               blurRadius: 3,
               offset: const Offset(0, 1),
             ),

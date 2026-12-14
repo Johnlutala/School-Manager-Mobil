@@ -7,7 +7,7 @@ import 'Parent/profil_parent.dart';
 import 'dashboard_shell.dart';
 import 'dart:async';
 
-const _parentColor = Color(0xff7B4DD8);
+const _parentColor = Color.fromARGB(255, 90, 102, 172);
 
 class DashboardParent extends StatefulWidget {
   const DashboardParent({super.key});
@@ -205,83 +205,110 @@ class _DashboardParentState extends State<DashboardParent> {
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.only(bottom: 24),
                         children: [
-                          // EN-TÊTE D'ACCUEIL
+                          // HEADER
                           Container(
-                            margin: const EdgeInsets.fromLTRB(
-                              20,
-                              18,
-                              20,
-                              10,
-                            ),
-                            padding: const EdgeInsets.all(22),
+                            margin: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+                            padding: const EdgeInsets.all(16),
                             decoration: BoxDecoration(
-                              color: const Color(0xff25324B),
+                              gradient: const LinearGradient(
+                                colors: [
+                                  Color(0xff1D7453),
+                                  Color(0xff2D9971),
+                                ],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Icon(
-                                  Icons.family_restroom_rounded,
-                                  color: Colors.white,
-                                  size: 34,
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(9),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withOpacity(0.15),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: const Icon(
+                                        Icons.school_rounded,
+                                        color: Colors.white,
+                                        size: 24,
+                                      ),
+                                    ),
+                                    const Icon(
+                                      Icons.waving_hand_rounded,
+                                      color: Color(0xffF9D56E),
+                                      size: 22,
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(height: 18),
+                                const SizedBox(height: 12),
                                 Text(
-                                  'Bonjour${name.isEmpty ? '' : ', $name'}',
+                                  'Bonjour${name.isEmpty ? '' : ' $name'}',
                                   style: const TextStyle(
                                     color: Colors.white,
-                                    fontSize: 21,
-                                    fontWeight: FontWeight.w800,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.bold,
                                   ),
                                 ),
-                                const SizedBox(height: 9),
+                                const SizedBox(height: 5),
                                 const Text(
-                                  'Suivez la scolarité de vos enfants et échangez avec leur établissement.',
+                                  'Suivez la scolarité de vos enfants en toute simplicité.',
                                   style: TextStyle(
                                     color: Colors.white70,
                                     fontSize: 12,
-                                    height: 1.5,
+                                    height: 1.4,
                                   ),
                                 ),
                               ],
                             ),
                           ),
 
-                          // TITRE DES ACTIVITÉS
-                          const Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              20,
-                              22,
-                              20,
-                              14,
-                            ),
-                            child: Text(
-                              'Mes activités',
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xff25324B),
-                              ),
+                          // SECTION PRINCIPALE
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20,16,20,10,),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text(
+                                  'Mon espace',
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xff25324B),
+                                  ),
+                                ),
+                                Text(
+                                  '4 services',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey.shade600,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
 
-                          // MODULES EN GRILLE
+                          // GRILLE DES SERVICES
                           Padding(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
+                              horizontal: 16,
                             ),
                             child: GridView.count(
                               crossAxisCount: 2,
                               shrinkWrap: true,
                               physics: const NeverScrollableScrollPhysics(),
-                              mainAxisSpacing: 10,
-                              crossAxisSpacing: 10,
-                              childAspectRatio: 1.60,
+                              mainAxisSpacing: 12,
+                              crossAxisSpacing: 12,
+                              childAspectRatio: 1.15,
                               children: [
                                 _ParentDashboardTile(
                                   title: 'Mes enfants',
-                                  icon: Icons.family_restroom_rounded,
+                                  icon: Icons.people_alt_rounded,
                                   color: _parentColor,
                                   onTap: () => _open(
                                     const EnfantsPage(),
@@ -289,13 +316,13 @@ class _DashboardParentState extends State<DashboardParent> {
                                 ),
                                 _ParentDashboardTile(
                                   title: 'Messagerie',
-                                  icon: Icons.chat_bubble_rounded,
+                                  icon: Icons.forum_rounded,
                                   color: const Color(0xff168CDB),
                                   onTap: _openMessages,
                                 ),
                                 _ParentDashboardTile(
                                   title: 'Mon profil',
-                                  icon: Icons.person_rounded,
+                                  icon: Icons.account_circle_rounded,
                                   color: const Color(0xff159B78),
                                   onTap: () => _open(
                                     ProfilParentPage(
@@ -305,7 +332,7 @@ class _DashboardParentState extends State<DashboardParent> {
                                 ),
                                 _ParentDashboardTile(
                                   title: 'Suivi scolaire',
-                                  icon: Icons.school_rounded,
+                                  icon: Icons.auto_graph_rounded,
                                   color: const Color(0xffE58A25),
                                   onTap: () => _open(
                                     const EnfantsPage(),
@@ -315,46 +342,75 @@ class _DashboardParentState extends State<DashboardParent> {
                             ),
                           ),
 
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 22),
 
-                          // MESSAGE D'INFORMATION
+                          // CONSEIL / INFORMATION
                           Container(
                             margin: const EdgeInsets.symmetric(
-                              horizontal: 14,
+                              horizontal: 16,
                             ),
-                            padding: const EdgeInsets.all(15),
+                            padding: const EdgeInsets.all(18),
                             decoration: BoxDecoration(
-                              color: const Color(0xffF1ECFA),
-                              borderRadius: BorderRadius.circular(14),
+                              color: const Color(0xffF0F5F2),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: const Color(0xffDDEAE2),
+                              ),
                             ),
-                            child: const Row(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Icon(
-                                  Icons.lightbulb_outline_rounded,
-                                  color: _parentColor,
-                                  size: 25,
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xffDCEFE4),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: const Icon(
+                                    Icons.lightbulb_rounded,
+                                    color: Color(0xff1D7453),
+                                    size: 22,
+                                  ),
                                 ),
-                                SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    'Accompagnez vos enfants vers la réussite scolaire en restant informé de leur parcours.',
-                                    style: TextStyle(
-                                      color: Color(0xff344054),
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      height: 1.5,
-                                    ),
+                                const SizedBox(width: 12),
+                                const Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Le saviez-vous ?',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xff25324B),
+                                        ),
+                                      ),
+                                      SizedBox(height: 6),
+                                      Text(
+                                        'Un suivi régulier de la scolarité '
+                                        'contribue à accompagner vos enfants '
+                                        'vers la réussite.',
+                                        style: TextStyle(
+                                          color: Color(0xff667085),
+                                          fontSize: 12,
+                                          height: 1.5,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
                             ),
                           ),
+
+                          const SizedBox(height: 12),
                         ],
                       ),
                     ),
               ),
 
-              // BARRE DE NAVIGATION INFÉRIEURE
+              // NAVIGATION BASSE
               _ParentBottomNavigation(
                 selectedIndex: _selectedBottomIndex,
                 unreadMessages: _unreadMessages,

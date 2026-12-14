@@ -15,12 +15,35 @@ Application Flutter de connexion à une API Symfony. L’utilisateur peut se con
 
 ## Configuration de l’API
 
-L’URL par défaut est `https://ecoles.cloud-cd.com/api`. Pour utiliser un autre serveur Symfony, passez une URL qui se termine par `/api`:
+Le choix par défaut entre le serveur local et la production se fait avec
+`useLocal` dans `lib/config/api_config.dart`. Pour utiliser une autre adresse
+sans modifier le code, passez une URL qui se termine par `/api` :
 
 ```powershell
 flutter pub get
 flutter run --dart-define=API_BASE_URL=https://mon-serveur.example/api
 ```
+
+Pour accéder au serveur Symfony depuis un téléphone sur le même réseau Wi-Fi,
+Symfony doit écouter sur l'adresse Wi-Fi du PC et accepter le HTTP. Par exemple,
+après avoir arrêté le serveur Symfony existant pour ce projet :
+
+```powershell
+symfony server:stop --dir="C:\wamp64\www\Projet Symfony\Gestionecole"
+symfony server:start --dir="C:\wamp64\www\Projet Symfony\Gestionecole" --listen-ip=192.168.100.235 --no-tls
+```
+
+Dans un autre terminal :
+
+```powershell
+flutter run --dart-define=API_BASE_URL=http://192.168.100.235:8000/api
+```
+
+Remplacez l'adresse par celle du PC si elle change, et autorisez le port 8000
+dans le pare-feu du réseau privé si nécessaire. Cette configuration HTTP expose
+le serveur de développement au réseau local : utilisez-la uniquement sur un
+réseau de confiance, jamais en production. Le HTTP est autorisé par le manifeste
+Android de débogage, pas par celui de production.
 
 Le client appelle `https://ecoles.cloud-cd.com/api/login` avec:
 
@@ -32,12 +55,30 @@ La réponse doit contenir `token` et `user`, directement ou dans une propriété
 
 Après connexion, le JWT est envoyé aux routes mobiles avec `Authorization: Bearer <token>`. Les tableaux de bord utilisent les routes `/api/rest/v1/mobile` du contrôleur Symfony `MobileWorkflowApiController` et les routes de tableau de bord déjà disponibles.
 
+En mode debug, un démarrage ou un hot restart déconnecte la session enregistrée
+auprès du serveur avant de revenir à la connexion. Si le serveur est
+injoignable, l'application conserve la session et propose de réessayer. En
+mode profile ou release, la session est conservée après redémarrage jusqu'à la
+déconnexion. Celle-ci demande au serveur de révoquer le refresh token avant
+d'effacer la session locale ; l'invalidation immédiate du jeton d'accès dépend
+du serveur.
+
 ### Espaces mobiles connectés
 
 - **Parent** : profil, liste des enfants et dossier de chacun (emploi du temps, présences et notes validées). Le bulletin reste indisponible en attendant sa publication par le backend. La messagerie permet d'échanger avec la direction de chaque école liée aux enfants ; l'actualisation est manuelle.
 - **Élève** : dossier scolaire, emploi du temps, notes validées et présences.
 - **Professeur** : consultation/saisie des cotations et création, modification et soumission des préparations.
 - **Direction / administrateur** : validation des cotations et préparations, consultation des utilisateurs, calcul et consultation des bulletins annuels.
+
+Dans le menu administrateur, « Messages » donne accès aux conversations
+existantes avec les parents et le personnel ; l'administrateur peut y répondre.
+Pour les messages envoyés, une coche indique l'envoi, deux coches grises
+indiquent que le destinataire est actif dans l'application, et deux coches
+bleues indiquent la lecture. La présence expire environ une minute après le
+dernier signal ; elle ne constitue pas un accusé de réception.
+Ces statuts nécessitent le déploiement de l'API Symfony mise à jour et de sa
+migration de présence. Si le serveur ne fournit pas le statut du destinataire,
+seule la coche d'envoi est affichée.
 
 Les écrans de saisie de cotations et de bulletins demandent les identifiants utilisés par l’API (cours, évaluation, élève, école et année scolaire). L’API actuelle expose la liste des utilisateurs en lecture seule.
 

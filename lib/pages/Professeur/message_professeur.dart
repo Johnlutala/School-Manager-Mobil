@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:to_do_app/api/mobile_api.dart';
+import '../Parent/message_parent.dart';
 
 class MessagesProfesseurPage extends StatefulWidget {
   const MessagesProfesseurPage({
@@ -173,6 +174,22 @@ class _MessagesProfesseurPageState extends State<MessagesProfesseurPage> {
                     color: Color(0xff667085),
                     fontSize: 13,
                   ),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => Scaffold(
+                        appBar: AppBar(title: const Text('Direction')),
+                        body: const SafeArea(
+                          child: MessagesParentPage(isParent: false),
+                        ),
+                      ),
+                    ));
+                    if (mounted) await _loadMessages();
+                  },
+                  icon: const Icon(Icons.chat_outlined),
+                  label: const Text('Contacter la direction'),
                 ),
               ],
             ),

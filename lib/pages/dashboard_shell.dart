@@ -2,27 +2,41 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import '../api/authentification.dart';
 import '../models/user.dart';
+import 'messaging_inbox.dart';
 import '../routes/app_routes.dart';
-import '../service/session_service.dart';
 
-class DashboardShell extends StatelessWidget {
+class DashboardShell extends StatefulWidget {
   const DashboardShell({
     super.key,
     required this.title,
     required this.child,
     required this.color,
+    this.authenticationApi = const AuthenticationApi(),
+    this.bottomNavigationBar,
+    this.showAppBar = true,
   });
 
   final String title;
   final Widget child;
   final Color color;
+  final AuthenticationApi authenticationApi;
+  final Widget? bottomNavigationBar;
+  final bool showAppBar;
+
+  @override
+  State<DashboardShell> createState() => _DashboardShellState();
+}
+
+class _DashboardShellState extends State<DashboardShell> {
+  bool _loggingOut = false;
 
   // --------------------------------------------------
   // CONFIRMATION DE DECONNEXION
   // --------------------------------------------------
 
-  Future<void> _confirmLogout(BuildContext context) async {
+  Future<void> _confirmLogout() async {
     final confirmed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -55,7 +69,7 @@ class DashboardShell extends StatelessWidget {
             ],
           ),
           content: Text(
-            'Voulez-vous vraiment quitter $title ?',
+            'Voulez-vous vraiment quitter ${widget.title} ?',
             textAlign: TextAlign.center,
             style: const TextStyle(
               fontSize: 14,
@@ -113,9 +127,42 @@ class DashboardShell extends StatelessWidget {
       },
     );
 
-    if (confirmed == true) {
-      await const SessionService().clear();
-      Get.offAllNamed(AppRoutes.login);
+    if (confirmed != true || !mounted) return;
+
+    while (mounted) {
+      setState(() => _loggingOut = true);
+      try {
+        await widget.authenticationApi.logout();
+        if (mounted) Get.offAllNamed(AppRoutes.login);
+        return;
+      } on AuthenticationException catch (error) {
+        if (!mounted) return;
+        final retry = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Déconnexion du serveur impossible'),
+            content: Text(
+              '${error.message}\n\n'
+              'La session reste ouverte tant que le serveur ne confirme '
+              'pas la déconnexion.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Annuler'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Réessayer'),
+              ),
+            ],
+          ),
+        );
+        if (retry != true) return;
+      } finally {
+        if (mounted) setState(() => _loggingOut = false);
+      }
     }
   }
 
@@ -127,12 +174,12 @@ class DashboardShell extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xffF5F7FB),
-      appBar: AppBar(
+      appBar: !widget.showAppBar ? null : AppBar(
         backgroundColor: Colors.white,
         foregroundColor: const Color(0xff172033),
         elevation: 0,
         title: Text(
-          title,
+          widget.title,
           style: const TextStyle(
             fontWeight: FontWeight.w800,
             fontSize: 18,
@@ -140,36 +187,30 @@ class DashboardShell extends StatelessWidget {
         ),
         actions: [
           // NOTIFICATIONS
-          IconButton(
-            tooltip: 'Notifications',
-            onPressed: () {
-              _notice(
-                context,
-                'Aucune nouvelle notification.',
-              );
-            },
-            icon: const Icon(
-              Icons.notifications_none_rounded,
-              color: Color(0xffF5A000),
-              size: 25,
-            ),
-          ),
+          const MessageBell(),
 
           // DECONNEXION
           IconButton(
             tooltip: 'Déconnexion',
-            onPressed: () => _confirmLogout(context),
-            icon: const Icon(
-              Icons.logout_rounded,
-              color: Color(0xffD32F2F),
-              size: 23,
-            ),
+            onPressed: _loggingOut ? null : _confirmLogout,
+            icon: _loggingOut
+                ? const SizedBox(
+                    width: 23,
+                    height: 23,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(
+                    Icons.logout_rounded,
+                    color: Color(0xffD32F2F),
+                    size: 23,
+                  ),
           ),
 
           const SizedBox(width: 5),
         ],
       ),
-      body: child,
+      body: widget.child,
+      bottomNavigationBar: widget.bottomNavigationBar,
     );
   }
 }
@@ -375,19 +416,6 @@ class DashboardError extends StatelessWidget {
 // --------------------------------------------------
 // NOTIFICATION
 // --------------------------------------------------
-
-void _notice(BuildContext context, String text) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(text),
-      behavior: SnackBarBehavior.floating,
-      backgroundColor: const Color(0xff25324B),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
-    ),
-  );
-}
 
 // --------------------------------------------------
 // EXTRACTION DES LISTES DE DONNEES

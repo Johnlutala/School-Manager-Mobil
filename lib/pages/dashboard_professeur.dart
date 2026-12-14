@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api/mobile_api.dart';
@@ -25,23 +26,38 @@ class _DashboardProfesseurState extends State<DashboardProfesseur> {
   late Future<_TeacherData> _future;
   int _selectedBottomIndex = 0;
   int _unreadMessages = 0;
+  Timer? _messagesTimer;
 
   @override
   void initState() {
     super.initState();
     _future = _load();
     _refreshUnreadMessages();
+    _messagesTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _refreshUnreadMessages(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _messagesTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _refreshUnreadMessages() async {
     try {
-      final response = await _api.teacherMessages();
+      final responses = await Future.wait([
+        _api.teacherMessages(),
+        _api.schoolUnreadMessages(),
+      ]);
 
       if (!mounted) return;
 
       setState(() {
         _unreadMessages =
-            int.tryParse(response['nonLus']?.toString() ?? '') ?? 0;
+            (int.tryParse(responses[0]['nonLus']?.toString() ?? '') ?? 0) +
+            (int.tryParse(responses[1]['nonLus']?.toString() ?? '') ?? 0);
       });
     } catch (e) {
       debugPrint('Erreur chargement messages non lus : $e');
@@ -156,13 +172,7 @@ class _DashboardProfesseurState extends State<DashboardProfesseur> {
         case 1:
           // MESSAGES
           _currentPage = MessagesProfesseurPage(
-            onUnreadCountChanged: (count) {
-              if (!mounted) return;
-
-              setState(() {
-                _unreadMessages = count;
-              });
-            },
+            onUnreadCountChanged: (_) => _refreshUnreadMessages(),
           );
           break;
 

@@ -3,9 +3,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../api/mobile_api.dart';
+import 'Admin/admin_style.dart';
 import 'dashboard_shell.dart';
 
-const _adminColor = Color(0xff078C69);
+const _adminColor = AdminStyle.primary;
 
 class AdminNotesPage extends StatefulWidget {
   const AdminNotesPage({super.key});
@@ -563,7 +564,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                       margin: const EdgeInsets.symmetric(vertical: 5),
                       child: ListTile(
                         leading: CircleAvatar(
-                          backgroundColor: const Color(0xffE5F5EF),
+                          backgroundColor: AdminStyle.tint,
                           foregroundColor: _adminColor,
                           child: Text(
                             name.isEmpty ? 'U' : name.characters.first.toUpperCase(),
@@ -864,7 +865,7 @@ class _BulletinCard extends StatelessWidget {
       margin: const EdgeInsets.symmetric(vertical: 5),
       child: ListTile(
         leading: const CircleAvatar(
-          backgroundColor: Color(0xffE5F5EF),
+          backgroundColor: AdminStyle.tint,
           foregroundColor: _adminColor,
           child: Icon(Icons.school_rounded),
         ),
@@ -913,7 +914,7 @@ class _AdminIntro extends StatelessWidget {
           children: [
             const CircleAvatar(
               radius: 25,
-              backgroundColor: Color(0xffE5F5EF),
+              backgroundColor: AdminStyle.tint,
               foregroundColor: _adminColor,
               child: Icon(Icons.admin_panel_settings_rounded),
             ),

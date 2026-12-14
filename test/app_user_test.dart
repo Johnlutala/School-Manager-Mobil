@@ -45,5 +45,18 @@ void main() {
 
       expect(AppRoutes.dashboardFor(user), AppRoutes.dashboardEleve);
     });
+
+    test('routes school personnel and the promoteur to their spaces', () {
+      for (final role in ['ROLE_AGENT', 'ROLE_PREFET', 'ROLE_DIRECTEUR', 'ROLE_CAISSIER']) {
+        expect(
+          AppRoutes.dashboardFor(AppUser.fromJson({'roles': [role]})),
+          AppRoutes.dashboardPersonnel,
+        );
+      }
+      expect(
+        AppRoutes.dashboardFor(AppUser.fromJson({'roles': ['ROLE_PROMOTEUR']})),
+        AppRoutes.dashboardAdmin,
+      );
+    });
   });
 }

@@ -24,6 +24,11 @@ class SessionService {
     await preferences.setString(_refreshTokenKey, refreshToken);
   }
 
+  Future<void> saveAccessToken(String token) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(_tokenKey, token);
+  }
+
   /// 🔑 Récupérer le Refresh Token
   Future<String?> refreshToken() async {
     final preferences = await SharedPreferences.getInstance();

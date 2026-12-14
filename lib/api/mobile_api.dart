@@ -1,4 +1,3 @@
-
 import 'dart:async';
 import 'dart:convert';
 
@@ -25,6 +24,8 @@ class MobileApi {
         _client = client ?? _sharedClient;
 
   static final http.Client _sharedClient = http.Client();
+  static Future<String>? _refreshInProgress;
+  static String? _refreshInProgressToken;
 
   final SessionService _sessionService;
   final http.Client _client;
@@ -70,16 +71,15 @@ class MobileApi {
     String endpoint, {
     Map<String, String?> queryParameters = const {},
     Map<String, dynamic>? body,
+    bool isRetry = false,
   }) async {
     final stopwatch = Stopwatch()..start();
 
     try {
-      final token = await _sessionService.token();
+      var token = await _sessionService.token();
 
       if (token == null || token.isEmpty) {
-        throw const MobileApiException(
-          'Votre session a expiré.',
-        );
+        token = await _renewAccessToken(token);
       }
 
       final uri = _uri(endpoint, queryParameters);
@@ -112,7 +112,9 @@ class MobileApi {
         if (body != null) 'Content-Type': 'application/json',
         'Authorization': 'Bearer ********',
       }}');
-      final privateMessage = endpoint.startsWith('/rest/v1/mobile/parent/messages');
+      final privateMessage =
+          endpoint.startsWith('/rest/v1/mobile/parent/messages') ||
+          endpoint.startsWith('/rest/v1/mobile/messagerie');
       debugPrint(
         '║ BODY         : ${privateMessage ? '[masqué]' : body == null ? 'Aucun' : jsonEncode(body)}',
       );
@@ -122,9 +124,8 @@ class MobileApi {
       // ENVOI DE LA REQUÊTE
       // =====================================================
 
-      final streamed = await _client
-          .send(request)
-          .timeout(const Duration(seconds: 20));
+      final streamed =
+          await _client.send(request).timeout(const Duration(seconds: 20));
 
       final response = await http.Response.fromStream(streamed)
           .timeout(const Duration(seconds: 20));
@@ -145,30 +146,34 @@ class MobileApi {
       debugPrint('║ STATUS CODE  : ${response.statusCode}');
       debugPrint('║ DURATION     : ${stopwatch.elapsedMilliseconds} ms');
       debugPrint('║ HEADERS      : ${response.headers}');
-      debugPrint('║ BODY         : ${privateMessage ? '[masqué]' : response.body}');
+      debugPrint(
+          '║ BODY         : ${privateMessage ? '[masqué]' : response.body}');
       debugPrint('╚══════════════════════════════════════════════════');
 
-      // =====================================================
-      // DÉCODAGE JSON
-      // =====================================================
+      // GESTION DE L'EXPIRATION DU TOKEN (401)
+      if (response.statusCode == 401 && !isRetry) {
+        await _renewAccessToken(token);
+        return await _send(
+          method,
+          endpoint,
+          queryParameters: queryParameters,
+          body: body,
+          isRetry: true,
+        );
+      }
 
+      // DÉCODAGE JSON
       final dynamic decoded;
 
       try {
-        decoded = response.body.isEmpty
-            ? null
-            : jsonDecode(response.body);
+        decoded = response.body.isEmpty ? null : jsonDecode(response.body);
       } on FormatException {
         throw const MobileApiException(
           'La réponse du serveur est invalide.',
         );
       }
 
-      
-      // =====================================================
       // DEBUG - RÉPONSE MESSAGERIE PARENT
-      // =====================================================
-
       if (privateMessage && decoded is Map<String, dynamic>) {
         debugPrint('PARENT API CODE : ${decoded['code']}');
         debugPrint('PARENT API MESSAGE : ${decoded['message']}');
@@ -178,6 +183,11 @@ class MobileApi {
       // =====================================================
       // GESTION DES ERREURS HTTP
       // =====================================================
+      if (decoded is! Map<String, dynamic>) {
+        throw const MobileApiException(
+          'Le format de la réponse du serveur est invalide.',
+        );
+      }
 
       if (response.statusCode < 200 ||
           response.statusCode >= 300 ||
@@ -188,23 +198,28 @@ class MobileApi {
         );
       }
 
-      // =====================================================
       // RÉCUPÉRATION DES DONNÉES
-      // =====================================================
+      final dynamic data = decoded['data'];
 
-      final data = decoded['data'];
+      debugPrint('MOBILE API : Type des données : ${data.runtimeType}');
 
-      if (data is! Map<String, dynamic>) {
-        throw const MobileApiException(
-          'La réponse du serveur ne contient pas de données valides.',
-        );
+      if (data is Map<String, dynamic>) {
+        debugPrint('MOBILE API : Requête exécutée avec succès.');
+        return data;
       }
 
-      debugPrint(
-        'MOBILE API : Requête exécutée avec succès.',
-      );
+      // Cas où l'API retourne directement une liste
+      if (data is List) {
+        debugPrint('MOBILE API : Liste de données récupérée.');
 
-      return data;
+        return {
+          'data': data,
+        };
+      }
+
+      throw const MobileApiException(
+        'La réponse du serveur ne contient pas de données valides.',
+      );
     } on TimeoutException {
       stopwatch.stop();
 
@@ -256,6 +271,98 @@ class MobileApi {
     }
   }
 
+  Future<String> _renewAccessToken(String? previousToken) async {
+    final refreshToken = await _sessionService.refreshToken();
+    if (refreshToken == null || refreshToken.isEmpty) {
+      throw const MobileApiException(
+        'Votre session a expiré. Veuillez vous reconnecter.',
+      );
+    }
+
+    final currentToken = await _sessionService.token();
+    if (currentToken != null &&
+        currentToken.isNotEmpty &&
+        currentToken != previousToken) {
+      return currentToken;
+    }
+
+    final pending = _refreshInProgress;
+    if (pending != null && _refreshInProgressToken == refreshToken) {
+      return pending;
+    }
+
+    final future = _performRefresh(refreshToken, currentToken);
+    _refreshInProgress = future;
+    _refreshInProgressToken = refreshToken;
+    try {
+      return await future;
+    } finally {
+      if (identical(_refreshInProgress, future)) {
+        _refreshInProgress = null;
+        _refreshInProgressToken = null;
+      }
+    }
+  }
+
+  Future<String> _performRefresh(
+    String refreshToken,
+    String? previousToken,
+  ) async {
+    final request = http.Request('POST', _uri('/v1/auth/refresh', const {}))
+      ..headers.addAll({
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      })
+      ..body = jsonEncode({'refreshToken': refreshToken});
+    final streamed =
+        await _client.send(request).timeout(const Duration(seconds: 20));
+    final response = await http.Response.fromStream(streamed)
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw const MobileApiException(
+        'Votre session a expiré. Veuillez vous reconnecter.',
+      );
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw MobileApiException(
+        'Impossible de renouveler la session (${response.statusCode}). Réessayez.',
+      );
+    }
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw const MobileApiException('Réponse de renouvellement invalide.');
+    }
+    if (decoded is! Map || decoded['data'] is! Map) {
+      throw const MobileApiException('Réponse de renouvellement invalide.');
+    }
+    final data = decoded['data'] as Map;
+    final tokens = data['tokens'] is Map ? data['tokens'] as Map : data;
+    final accessToken = tokens['accessToken'];
+    final newRefreshToken = tokens['refreshToken'];
+    if (accessToken is! String ||
+        accessToken.isEmpty ||
+        (newRefreshToken != null &&
+            (newRefreshToken is! String || newRefreshToken.isEmpty))) {
+      throw const MobileApiException('Réponse de renouvellement invalide.');
+    }
+    if (await _sessionService.refreshToken() != refreshToken) {
+      throw const MobileApiException('La session a changé. Veuillez réessayer.');
+    }
+    final currentToken = await _sessionService.token();
+    if (currentToken != previousToken &&
+        currentToken != null &&
+        currentToken.isNotEmpty) {
+      return currentToken;
+    }
+    await _sessionService.saveAccessToken(accessToken);
+    if (newRefreshToken is String) {
+      await _sessionService.saveRefreshToken(newRefreshToken);
+    }
+    return accessToken;
+  }
+
   // =====================================================
   // CONSTRUCTION DE L'URL
   // =====================================================
@@ -264,8 +371,7 @@ class MobileApi {
     String endpoint,
     Map<String, String?> queryParameters,
   ) {
-    final normalizedBaseUrl =
-        baseUrl.replaceFirst(RegExp(r'/+$'), '');
+    final normalizedBaseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), '');
 
     final path = endpoint.replaceFirst(
       RegExp(r'^/+'),
@@ -277,25 +383,21 @@ class MobileApi {
     final parameters = Map<String, String>.fromEntries(
       queryParameters.entries
           .where(
-            (entry) =>
-                entry.value != null && entry.value!.isNotEmpty,
+            (entry) => entry.value != null && entry.value!.isNotEmpty,
           )
           .map(
             (entry) => MapEntry(entry.key, entry.value!),
           ),
     );
 
-    return parameters.isEmpty
-        ? uri
-        : uri.replace(queryParameters: parameters);
+    return parameters.isEmpty ? uri : uri.replace(queryParameters: parameters);
   }
 
   // =====================================================
   // ESPACE COMMUN
   // =====================================================
 
-  Future<Map<String, dynamic>> me() =>
-      get('/rest/v1/mobile/me');
+  Future<Map<String, dynamic>> me() => get('/rest/v1/mobile/me');
 
   // =====================================================
   // ESPACE ÉLÈVE
@@ -307,8 +409,7 @@ class MobileApi {
   Future<Map<String, dynamic>> studentProfile() =>
       get('/rest/v1/mobile/eleve/profil');
 
-  Future<Map<String, dynamic>> studentPresences() =>
-      studentProfile();
+  Future<Map<String, dynamic>> studentPresences() => studentProfile();
 
   // =====================================================
   // ESPACE PARENT
@@ -328,14 +429,43 @@ class MobileApi {
   Future<Map<String, dynamic>> parentMessages(int schoolId) =>
       get('/rest/v1/mobile/parent/messages/$schoolId');
 
-  Future<Map<String, dynamic>> sendParentMessage(int schoolId, String content) =>
-      post('/rest/v1/mobile/parent/messages/$schoolId', body: {'contenu': content});
+  Future<Map<String, dynamic>> sendParentMessage(
+          int schoolId, String content) =>
+      post('/rest/v1/mobile/parent/messages/$schoolId',
+          body: {'contenu': content});
 
-  Future<Map<String, dynamic>> parentPresences() =>
-      parentProfile();
-  
+  Future<Map<String, dynamic>> parentPresences() => parentProfile();
+
   Future<Map<String, dynamic>> parentUnreadMessages() =>
-    get('/rest/v1/mobile/parent/messages/non-lus');
+      get('/rest/v1/mobile/parent/messages/non-lus');
+
+  Future<Map<String, dynamic>> schoolMessageSchools() =>
+      get('/rest/v1/mobile/messagerie/ecoles');
+
+  Future<Map<String, dynamic>> schoolMessages(int schoolId) =>
+      get('/rest/v1/mobile/messagerie/ecoles/$schoolId');
+
+  Future<Map<String, dynamic>> sendSchoolMessage(int schoolId, String content) =>
+      post('/rest/v1/mobile/messagerie/ecoles/$schoolId',
+          body: {'contenu': content});
+
+  Future<Map<String, dynamic>> schoolUnreadMessages() =>
+      get('/rest/v1/mobile/messagerie/non-lus');
+
+  Future<Map<String, dynamic>> messageConversations() =>
+      get('/rest/v1/mobile/messagerie/conversations');
+
+  Future<Map<String, dynamic>> signalMessagingPresence() =>
+      post('/rest/v1/mobile/messagerie/presence');
+
+  Future<Map<String, dynamic>> messageConversation(
+          String type, int personId, int schoolId) =>
+      get('/rest/v1/mobile/messagerie/conversations/$type/$personId/$schoolId');
+
+  Future<Map<String, dynamic>> sendConversationMessage(
+          String type, int personId, int schoolId, String content) =>
+      post('/rest/v1/mobile/messagerie/conversations/$type/$personId/$schoolId',
+          body: {'contenu': content});
 
   // =====================================================
   // ESPACE PROFESSEUR
@@ -421,12 +551,101 @@ class MobileApi {
   ) =>
       post('/rest/v1/mobile/professeur/messages/$id/lu');
 
-  // =====================================================
   // ESPACE ADMINISTRATEUR
-  // =====================================================
-
   Future<Map<String, dynamic>> adminDashboard() =>
-      get('/rest/v1/mobile/admin/tableau-de-bord');
+      get('/rest/v1/admin/dashboard');
+
+  Future<Map<String, dynamic>> adminEcoles() => get('/rest/v1/admin/ecoles');
+
+  Future<Map<String, dynamic>> adminClasses(int schoolId) =>
+      get('/rest/v1/admin/ecoles/$schoolId/classes');
+
+  Future<Map<String, dynamic>> adminClasseEleves(int schoolId, int classId) =>
+      get('/rest/v1/admin/ecoles/$schoolId/classes/$classId/eleves');
+
+  Future<Map<String, dynamic>> adminOptions(int schoolId) =>
+      get('/rest/v1/admin/ecoles/$schoolId/options');
+
+  Future<Map<String, dynamic>> adminFinanceMouvements({
+    int? schoolId,
+    String? devise,
+    String? sens,
+    String? du,
+    String? au,
+    int page = 1,
+    int limite = 30,
+  }) =>
+      get(
+        '/rest/v1/admin/finance/mouvements',
+        queryParameters: {
+          if (schoolId != null) 'ecole': '$schoolId',
+          if (devise != null) 'devise': devise,
+          if (sens != null) 'sens': sens,
+          if (du != null) 'du': du,
+          if (au != null) 'au': au,
+          'page': '$page',
+          'limite': '$limite',
+        },
+      );
+
+  Future<Map<String, dynamic>> adminPersonnel({
+    int? schoolId,
+    int? fonction,
+    String? statut,
+    String? search,
+  }) =>
+      get(
+        '/rest/v1/admin/personnel',
+        queryParameters: {
+          if (schoolId != null) 'ecole': '$schoolId',
+          if (fonction != null) 'fonction': '$fonction',
+          if (statut != null) 'statut': statut,
+          if (search != null) 'q': search,
+        },
+      );
+
+  Future<Map<String, dynamic>> adminAutorisations({
+    int? schoolId,
+    String? statut,
+    String? type,
+  }) =>
+      get(
+        '/rest/v1/admin/autorisations',
+        queryParameters: {
+          if (schoolId != null) 'ecole': '$schoolId',
+          if (statut != null) 'statut': statut,
+          if (type != null) 'type': type,
+        },
+      );
+
+  Future<Map<String, dynamic>> createAdminAutorisation({
+    required int schoolId,
+    required String type,
+    String? mois,
+    Map<String, dynamic>? data,
+  }) =>
+      post(
+        '/rest/v1/admin/autorisations',
+        body: {
+          'ecole': schoolId,
+          'type': type,
+          if (mois != null) 'mois': mois,
+          ...?data,
+        },
+      );
+
+  Future<Map<String, dynamic>> decideAdminAutorisation({
+    required int autorisationId,
+    required String decision,
+    String? motif,
+  }) =>
+      post(
+        '/rest/v1/admin/autorisations/$autorisationId/decision',
+        body: {
+          'decision': decision,
+          if (motif != null) 'motif': motif,
+        },
+      );
 
   Future<Map<String, dynamic>> adminSubmittedNotes({
     int limit = 100,

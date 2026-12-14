@@ -1,4 +1,5 @@
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -20,9 +21,46 @@ class AuthenticationException implements Exception {
 class AuthenticationApi {
   const AuthenticationApi({
     SessionService sessionService = const SessionService(),
-  }) : _sessionService = sessionService;
+    http.Client? client,
+  })  : _sessionService = sessionService,
+        _client = client;
 
   final SessionService _sessionService;
+  final http.Client? _client;
+
+  Future<void> logout() async {
+    final token = await _sessionService.refreshToken();
+    if (token != null && token.isNotEmpty) {
+      final uri = Uri.parse('${ApiConfig.baseUrl}/v1/auth/logout-device');
+      final client = _client ?? http.Client();
+      try {
+        final response = await client.post(
+          uri,
+          headers: const {
+            'Accept': 'application/json',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({'refreshToken': token}),
+        ).timeout(const Duration(seconds: 5));
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          throw AuthenticationException(
+            'Impossible de déconnecter la session (${response.statusCode}).',
+          );
+        }
+      } on TimeoutException {
+        throw const AuthenticationException(
+          'Délai dépassé lors de la déconnexion. Réessayez.',
+        );
+      } on http.ClientException {
+        throw const AuthenticationException(
+          'Impossible de joindre le serveur pour se déconnecter.',
+        );
+      } finally {
+        if (_client == null) client.close();
+      }
+    }
+    await _sessionService.clear();
+  }
 
   Future<AppUser> login({
     required String username,
@@ -30,7 +68,7 @@ class AuthenticationApi {
   }) async {
     final uri = ApiConfig.loginUri();
 
-    final headers = const {
+    const headers = {
       'Accept': 'application/json',
       'Content-Type': 'application/json',
     };
@@ -71,7 +109,7 @@ class AuthenticationApi {
       debugPrint('║ STATUS CODE : ${response.statusCode}');
       debugPrint('║ URL          : ${response.request?.url}');
       debugPrint('║ HEADERS      : ${response.headers}');
-      debugPrint('║ BODY         : ${response.body}');
+      debugPrint('║ BODY         : [masqué]');
       debugPrint('╚══════════════════════════════════════');
 
       final body = _decode(response.body);
