@@ -1,16 +1,18 @@
 import 'package:flutter/material.dart';
 
 import '../../api/mobile_api.dart';
+import '../Admin/admin_style.dart';
 import '../dashboard_shell.dart';
+import 'presence_parent.dart';
 
 // ======================================================
 // THÈME PARENT — encre, papier, une seule accentuation
 // ======================================================
 
-const _ink = Color(0xff1C1B19);
-const _inkSoft = Color(0xff6B6762);
-const _paper = Color(0xffF6F5F3);
-const _line = Color(0xffE7E4DF);
+const _ink = AdminStyle.primary;
+const _inkSoft = AdminStyle.muted;
+const _paper = Color(0xffEEF2F7);
+const _line = AdminStyle.border;
 const _card = Colors.white;
 
 // ======================================================
@@ -384,10 +386,13 @@ class _ChildDetailsPageState extends State<_ChildDetailsPage> {
   late Future<Map<String, dynamic>> _future;
 
   int _selectedTab = 2;
+  late DateTime _selectedMonth;
 
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _selectedMonth = DateTime(now.year, now.month);
     _future = _load();
   }
 
@@ -438,38 +443,83 @@ class _ChildDetailsPageState extends State<_ChildDetailsPage> {
   }
 
   Widget _buildPresences(
-    List<Map<String, dynamic>> attendance,
+    dynamic attendance,
   ) {
+    final PresenceMonth month;
+    try {
+      if (attendance is! List ||
+          attendance.any((record) => record is! Map<String, dynamic>)) {
+        throw const FormatException('Liste de présences invalide.');
+      }
+      month = PresenceMonth(
+        records: attendance.cast<Map<String, dynamic>>(),
+        month: _selectedMonth,
+        today: DateTime.now(),
+      );
+    } on FormatException catch (error) {
+      return _refreshableList([
+        const _ParentSection(title: 'Présences'),
+        Text('Impossible de lire les présences : ${error.message}'),
+        TextButton(onPressed: _refresh, child: const Text('Réessayer')),
+      ]);
+    }
+
     return _refreshableList([
       const _ParentSection(
         title: 'Présences',
       ),
-      if (attendance.isEmpty)
-        const _ParentEmpty(
-          icon: Icons.event_available_outlined,
-          title: 'Aucune présence',
-          message: 'Aucune présence validée disponible pour cet élève.',
-        )
-      else ...[
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Text(
-            attendance.length == 1
-                ? '1 enregistrement'
-                : '${attendance.length} enregistrements',
-            style: const TextStyle(
-              color: _inkSoft,
-              fontSize: 13,
+      Row(
+        children: [
+          IconButton(
+            tooltip: 'Année précédente',
+            onPressed: _selectedMonth.year > 1900
+                ? () => setState(() {
+                      _selectedMonth =
+                          DateTime(_selectedMonth.year - 1, _selectedMonth.month);
+                    })
+                : null,
+            icon: const Icon(Icons.chevron_left),
+          ),
+          Expanded(
+            child: DropdownButton<int>(
+              isExpanded: true,
+              value: _selectedMonth.month,
+              items: [
+                for (var value = 1; value <= 12; value++)
+                  DropdownMenuItem(
+                    value: value,
+                    child: Text(
+                      presenceMonthLabel(DateTime(_selectedMonth.year, value)),
+                    ),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() {
+                    _selectedMonth = DateTime(_selectedMonth.year, value);
+                  });
+                }
+              },
             ),
           ),
-        ),
-        ...attendance.map(
-          (presence) => Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _ChildPresenceCard(item: presence),
+          IconButton(
+            tooltip: 'Année suivante',
+            onPressed: _selectedMonth.year < 9998
+                ? () => setState(() {
+                      _selectedMonth =
+                          DateTime(_selectedMonth.year + 1, _selectedMonth.month);
+                    })
+                : null,
+            icon: const Icon(Icons.chevron_right),
           ),
-        ),
-      ],
+        ],
+      ),
+      const SizedBox(height: 12),
+      PresenceCalendar(month: month),
+      const SizedBox(height: 20),
+      PresenceSummary(month: month),
+      const SizedBox(height: 20),
+      PresenceArrivals(month: month),
     ]);
   }
 
@@ -542,10 +592,7 @@ class _ChildDetailsPageState extends State<_ChildDetailsPage> {
             ['emploiDuTemps', 'creneaux'],
           );
 
-          final attendance = dashboardRecords(
-            dossier,
-            ['presences', 'présences'],
-          );
+          final attendance = dossier['presences'] ?? dossier['présences'];
 
           final childName = _fullName(child);
           final name = childName.isNotEmpty
@@ -1126,114 +1173,6 @@ class _ChildWeeklySchedule extends StatelessWidget {
     return Container(
       constraints: const BoxConstraints(minHeight: 84),
       color: const Color(0xffFCFBF9),
-    );
-  }
-}
-
-// ======================================================
-// CARTE PRÉSENCE
-// ======================================================
-
-class _ChildPresenceCard extends StatelessWidget {
-  const _ChildPresenceCard({
-    required this.item,
-  });
-
-  final Map<String, dynamic> item;
-
-  @override
-  Widget build(BuildContext context) {
-    final status = dashboardText(
-      item,
-      ['statut'],
-      fallback: 'Non renseigné',
-    ).trim();
-
-    final normalized = status.toLowerCase();
-
-    final Color mark;
-
-    if (normalized.contains('absent')) {
-      mark = const Color(0xff8E3B3B);
-    } else if (normalized.contains('présent') ||
-        normalized.contains('present')) {
-      mark = const Color(0xff3E6B4F);
-    } else if (normalized.contains('retard')) {
-      mark = const Color(0xff8A6230);
-    } else {
-      mark = _inkSoft;
-    }
-
-    final date = dashboardText(
-      item,
-      ['date'],
-      fallback: 'Date non renseignée',
-    );
-
-    final heureArrivee = dashboardText(
-      item,
-      ['heureArrivee', 'heureArrivée'],
-      fallback: '',
-    );
-
-    final observation = dashboardText(
-      item,
-      ['observation', 'remarque'],
-      fallback: '',
-    );
-
-    final subtitle = [
-      if (heureArrivee.isNotEmpty) 'Arrivée $heureArrivee',
-      if (observation.isNotEmpty) observation,
-    ].join(' · ');
-
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
-      decoration: BoxDecoration(
-        color: _card,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _line),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  date,
-                  style: const TextStyle(
-                    color: _ink,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (subtitle.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                      color: _inkSoft,
-                      fontSize: 12.5,
-                      height: 1.35,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Text(
-            status,
-            style: TextStyle(
-              color: mark,
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

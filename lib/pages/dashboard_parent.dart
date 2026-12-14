@@ -1,25 +1,30 @@
 import 'package:flutter/material.dart';
 
 import '../api/mobile_api.dart';
+import 'Admin/admin_style.dart';
 import 'Parent/enfant.dart';
 import 'Parent/message_parent.dart';
 import 'Parent/profil_parent.dart';
+import 'Parent/presence_parent.dart';
 import 'dashboard_shell.dart';
 import 'dart:async';
 
-const _parentColor = Color.fromARGB(255, 90, 102, 172);
+const _parentColor = AdminStyle.primary;
 
 class DashboardParent extends StatefulWidget {
-  const DashboardParent({super.key});
+  const DashboardParent({super.key, this.api});
+
+  final MobileApi? api;
 
   @override
   State<DashboardParent> createState() => _DashboardParentState();
 }
 
 class _DashboardParentState extends State<DashboardParent> {
-  final _api = MobileApi();
+  late final _api = widget.api ?? MobileApi();
 
   late Future<Map<String, dynamic>> _future;
+  Future<List<_ParentPresence>>? _presenceFuture;
 
   int _selectedBottomIndex = 0;
   Widget? _currentPage;
@@ -79,6 +84,7 @@ class _DashboardParentState extends State<DashboardParent> {
 
     setState(() {
       _future = request;
+      _presenceFuture = null;
     });
 
     try {
@@ -88,18 +94,42 @@ class _DashboardParentState extends State<DashboardParent> {
     }
   }
 
-  void _open(Widget page) {
-    setState(() {
-      _currentPage = page;
-      _selectedBottomIndex = -1;
-    });
+  Future<List<_ParentPresence>> _loadPresenceSummary() async {
+    final today = DateTime.now();
+    final data = await _api.parentPresenceReport(
+      from: DateTime(today.year, today.month),
+      to: DateTime(today.year, today.month, today.day),
+    );
+    final children = data['enfants'];
+    if (children is! List) {
+      throw const FormatException('Rapport de présence invalide.');
+    }
+    return children.map((item) {
+      if (item is! Map ||
+          item['nom'] is! String ||
+          item['presences'] is! List) {
+        throw const FormatException('Présences de l’enfant invalides.');
+      }
+      final records = item['presences'] as List;
+      if (records.any((record) => record is! Map<String, dynamic>)) {
+        throw const FormatException('Présence de l’enfant invalide.');
+      }
+      return _ParentPresence(
+        name: item['nom'] as String,
+        month: PresenceMonth(
+          records: records.cast<Map<String, dynamic>>(),
+          month: today,
+          today: today,
+        ),
+      );
+    }).toList();
   }
 
   void _openMessages() {
     debugPrint('CLIC : OUVERTURE DE LA MESSAGERIE');
 
     setState(() {
-      _currentPage = const MessagesParentPage();
+      _currentPage = MessagesParentPage(api: _api);
       _selectedBottomIndex = 2;
     });
 
@@ -123,12 +153,12 @@ class _DashboardParentState extends State<DashboardParent> {
 
         case 1:
           // ENFANTS
-          _currentPage = const EnfantsPage();
+          _currentPage = EnfantsPage(api: _api);
           break;
 
         case 2:
           // MESSAGES
-          _currentPage = const MessagesParentPage();
+          _currentPage = MessagesParentPage(api: _api);
           break;
 
         case 3:
@@ -146,230 +176,207 @@ class _DashboardParentState extends State<DashboardParent> {
     }
   }
 
+  void _showMenu(String name, Map<String, dynamic> parent) {
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Menu parent',
+      barrierColor: Colors.black54,
+      transitionDuration: const Duration(milliseconds: 280),
+      pageBuilder: (dialogContext, animation, secondaryAnimation) {
+        final width = MediaQuery.sizeOf(dialogContext).width;
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: Material(
+            color: Colors.white,
+            child: SizedBox(
+              width: (width * 0.78).clamp(0.0, 300.0),
+              height: double.infinity,
+              child: SafeArea(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
+                      color: _parentColor,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const CircleAvatar(
+                            radius: 27,
+                            backgroundColor: Colors.white24,
+                            child: Icon(Icons.person_outline,
+                                color: Colors.white, size: 30),
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            name.isEmpty ? 'Parent' : name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          const Text('Parent',
+                              style: TextStyle(color: Colors.white70)),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'MANAGER SCHOOL',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 10,
+                              letterSpacing: 1.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: ListView(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        children: [
+                          for (var index = 0;
+                              index < _ParentBottomNavigation._items.length;
+                              index++)
+                            ListTile(
+                              contentPadding:
+                                  const EdgeInsets.symmetric(horizontal: 20),
+                              leading: Icon(
+                                _ParentBottomNavigation._items[index].icon,
+                                color: _parentColor,
+                              ),
+                              title: Text(
+                                _ParentBottomNavigation._items[index].label,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AdminStyle.text,
+                                ),
+                              ),
+                              trailing: const Icon(Icons.chevron_right_rounded,
+                                  color: AdminStyle.muted),
+                              onTap: () {
+                                Navigator.pop(dialogContext);
+                                _onBottomNavigation(index, parent);
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                        'Manager School • Espace parent',
+                        style: TextStyle(fontSize: 11, color: AdminStyle.muted),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+      transitionBuilder: (context, animation, secondaryAnimation, child) =>
+          SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(-1, 0),
+          end: Offset.zero,
+        ).animate(
+            CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
+        child: child,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return DashboardShell(
       title: 'Espace parent',
       color: _parentColor,
-      child: FutureBuilder<Map<String, dynamic>>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(
-              child: CircularProgressIndicator(
-                color: _parentColor,
-              ),
-            );
-          }
-
-          if (snapshot.hasError) {
-            return DashboardError(
-              message: snapshot.error.toString(),
-              retry: _refresh,
-            );
-          }
-
-          final data = snapshot.data!;
-
-          final parent = data['parent'] is Map
-              ? Map<String, dynamic>.from(data['parent'] as Map)
-              : <String, dynamic>{};
-
-          final children = dashboardRecords(
-            data,
-            ['enfants'],
-          );
-
-          final name = [
-            'nom',
-            'postnom',
-            'prenom',
-          ]
-              .map(
-                (key) => dashboardText(
-                  parent,
-                  [key],
-                  fallback: '',
+      child: ColoredBox(
+        color: const Color(0xffEEF2F7),
+        child: FutureBuilder<Map<String, dynamic>>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(
+                child: CircularProgressIndicator(
+                  color: _parentColor,
                 ),
-              )
-              .where((part) => part.isNotEmpty)
-              .join(' ');
+              );
+            }
 
-          return Column(
-            children: [
-              Expanded(
-                child: _currentPage ??
-                    RefreshIndicator(
-                      onRefresh: _refresh,
-                      child: ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.only(bottom: 24),
-                        children: [
-                          // HEADER
-                          Container(
-                            margin: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [
-                                  Color(0xff1D7453),
-                                  Color(0xff2D9971),
-                                ],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+            if (snapshot.hasError) {
+              return DashboardError(
+                message: snapshot.error.toString(),
+                retry: _refresh,
+              );
+            }
+
+            final data = snapshot.data!;
+
+            final parent = data['parent'] is Map
+                ? Map<String, dynamic>.from(data['parent'] as Map)
+                : <String, dynamic>{};
+
+            final name = [
+              'nom',
+              'postnom',
+              'prenom',
+            ]
+                .map(
+                  (key) => dashboardText(
+                    parent,
+                    [key],
+                    fallback: '',
+                  ),
+                )
+                .where((part) => part.isNotEmpty)
+                .join(' ');
+
+            _presenceFuture ??= _loadPresenceSummary();
+
+            return Column(
+              children: [
+                Expanded(
+                  child: _currentPage ??
+                      RefreshIndicator(
+                        color: _parentColor,
+                        onRefresh: _refresh,
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
+                          children: [
+                            Row(
                               children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(9),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white.withOpacity(0.15),
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      child: const Icon(
-                                        Icons.school_rounded,
-                                        color: Colors.white,
-                                        size: 24,
-                                      ),
-                                    ),
-                                    const Icon(
-                                      Icons.waving_hand_rounded,
-                                      color: Color(0xffF9D56E),
-                                      size: 22,
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  'Bonjour${name.isEmpty ? '' : ' $name'}',
-                                  style: const TextStyle(
+                                Tooltip(
+                                  message: 'Menu parent',
+                                  child: Material(
                                     color: Colors.white,
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(height: 5),
-                                const Text(
-                                  'Suivez la scolarité de vos enfants en toute simplicité.',
-                                  style: TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 12,
-                                    height: 1.4,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-
-                          // SECTION PRINCIPALE
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(20,16,20,10,),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                const Text(
-                                  'Mon espace',
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xff25324B),
-                                  ),
-                                ),
-                                Text(
-                                  '4 services',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.grey.shade600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-
-                          // GRILLE DES SERVICES
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                            ),
-                            child: GridView.count(
-                              crossAxisCount: 2,
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              mainAxisSpacing: 12,
-                              crossAxisSpacing: 12,
-                              childAspectRatio: 1.15,
-                              children: [
-                                _ParentDashboardTile(
-                                  title: 'Mes enfants',
-                                  icon: Icons.people_alt_rounded,
-                                  color: _parentColor,
-                                  onTap: () => _open(
-                                    const EnfantsPage(),
-                                  ),
-                                ),
-                                _ParentDashboardTile(
-                                  title: 'Messagerie',
-                                  icon: Icons.forum_rounded,
-                                  color: const Color(0xff168CDB),
-                                  onTap: _openMessages,
-                                ),
-                                _ParentDashboardTile(
-                                  title: 'Mon profil',
-                                  icon: Icons.account_circle_rounded,
-                                  color: const Color(0xff159B78),
-                                  onTap: () => _open(
-                                    ProfilParentPage(
-                                      parent: parent,
+                                    borderRadius: BorderRadius.circular(13),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(13),
+                                      onTap: () => _showMenu(name, parent),
+                                      child: Container(
+                                        width: 44,
+                                        height: 44,
+                                        decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(13),
+                                          border: Border.all(
+                                              color: AdminStyle.border),
+                                        ),
+                                        child: const Icon(Icons.menu_rounded,
+                                            color: _parentColor, size: 25),
+                                      ),
                                     ),
-                                  ),
-                                ),
-                                _ParentDashboardTile(
-                                  title: 'Suivi scolaire',
-                                  icon: Icons.auto_graph_rounded,
-                                  color: const Color(0xffE58A25),
-                                  onTap: () => _open(
-                                    const EnfantsPage(),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-
-                          const SizedBox(height: 22),
-
-                          // CONSEIL / INFORMATION
-                          Container(
-                            margin: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                            ),
-                            padding: const EdgeInsets.all(18),
-                            decoration: BoxDecoration(
-                              color: const Color(0xffF0F5F2),
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(
-                                color: const Color(0xffDDEAE2),
-                              ),
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xffDCEFE4),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: const Icon(
-                                    Icons.lightbulb_rounded,
-                                    color: Color(0xff1D7453),
-                                    size: 22,
                                   ),
                                 ),
                                 const SizedBox(width: 12),
@@ -378,55 +385,177 @@ class _DashboardParentState extends State<DashboardParent> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Text(
-                                        'Le saviez-vous ?',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w800,
-                                          color: Color(0xff25324B),
-                                        ),
-                                      ),
-                                      SizedBox(height: 6),
-                                      Text(
-                                        'Un suivi régulier de la scolarité '
-                                        'contribue à accompagner vos enfants '
-                                        'vers la réussite.',
-                                        style: TextStyle(
-                                          color: Color(0xff667085),
-                                          fontSize: 12,
-                                          height: 1.5,
-                                        ),
-                                      ),
+                                      Text('MANAGER SCHOOL',
+                                          style: TextStyle(
+                                            color: _parentColor,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w900,
+                                            letterSpacing: 1.2,
+                                          )),
+                                      SizedBox(height: 3),
+                                      Text('Espace parent',
+                                          style: TextStyle(
+                                              color: AdminStyle.muted,
+                                              fontSize: 11)),
                                     ],
                                   ),
                                 ),
                               ],
                             ),
-                          ),
-
-                          const SizedBox(height: 12),
-                        ],
+                            const SizedBox(height: 24),
+                            const Text(
+                              'Tableau de bord',
+                              style: TextStyle(
+                                fontSize: 23,
+                                fontWeight: FontWeight.w800,
+                                color: AdminStyle.text,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Text(
+                              name.isEmpty
+                                  ? 'Bienvenue dans votre espace.'
+                                  : 'Bienvenue dans votre espace, $name.',
+                              style: const TextStyle(
+                                color: AdminStyle.muted,
+                                fontSize: 12,
+                              ),
+                            ),
+                            const SizedBox(height: 26),
+                            GridView.count(
+                              crossAxisCount: 2,
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              mainAxisSpacing: 12,
+                              crossAxisSpacing: 12,
+                              mainAxisExtent: 100 *
+                                  MediaQuery.textScalerOf(context)
+                                      .scale(1)
+                                      .clamp(1.0, 1.8),
+                              children: [
+                                _ParentDashboardTile(
+                                  title: 'Mes enfants',
+                                  subtitle: 'Dossiers scolaires',
+                                  icon: Icons.people_outline,
+                                  onTap: () => _onBottomNavigation(1, parent),
+                                ),
+                                _ParentDashboardTile(
+                                  title: 'Messagerie',
+                                  subtitle: 'Contacter la direction',
+                                  icon: Icons.chat_bubble_outline,
+                                  onTap: _openMessages,
+                                ),
+                                _ParentDashboardTile(
+                                  title: 'Mon profil',
+                                  subtitle: 'Informations personnelles',
+                                  icon: Icons.person_outline,
+                                  onTap: () => _onBottomNavigation(3, parent),
+                                ),
+                                _ParentDashboardTile(
+                                  title: 'Suivi scolaire',
+                                  subtitle: 'Présences et résultats',
+                                  icon: Icons.menu_book_outlined,
+                                  onTap: () => _onBottomNavigation(1, parent),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 24),
+                            const Text(
+                              'Présences de vos enfants',
+                              style: TextStyle(
+                                color: AdminStyle.text,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            FutureBuilder<List<_ParentPresence>>(
+                              future: _presenceFuture,
+                              builder: (context, presenceSnapshot) {
+                                if (presenceSnapshot.connectionState !=
+                                    ConnectionState.done) {
+                                  return const Center(
+                                    child: CircularProgressIndicator(
+                                        color: _parentColor),
+                                  );
+                                }
+                                if (presenceSnapshot.hasError) {
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Impossible de charger les présences : '
+                                        '${presenceSnapshot.error}',
+                                      ),
+                                      TextButton(
+                                        onPressed: () => setState(() {
+                                          _presenceFuture =
+                                              _loadPresenceSummary();
+                                        }),
+                                        child: const Text('Réessayer'),
+                                      ),
+                                    ],
+                                  );
+                                }
+                                final summaries = presenceSnapshot.data!;
+                                if (summaries.isEmpty) {
+                                  return const Text(
+                                    'Aucun enfant associé à votre compte.',
+                                    style: TextStyle(color: AdminStyle.muted),
+                                  );
+                                }
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (final summary in summaries) ...[
+                                      Text(
+                                        summary.name.isEmpty
+                                            ? 'Élève'
+                                            : summary.name,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          color: AdminStyle.text,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      PresenceSummary(month: summary.month),
+                                      const SizedBox(height: 14),
+                                    ],
+                                  ],
+                                );
+                              },
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-              ),
+                ),
 
-              // NAVIGATION BASSE
-              _ParentBottomNavigation(
-                selectedIndex: _selectedBottomIndex,
-                unreadMessages: _unreadMessages,
-                onTap: (index) {
-                  _onBottomNavigation(
-                    index,
-                    parent,
-                  );
-                },
-              ),
-            ],
-          );
-        },
+                // NAVIGATION BASSE
+                _ParentBottomNavigation(
+                  selectedIndex: _selectedBottomIndex,
+                  unreadMessages: _unreadMessages,
+                  onTap: (index) {
+                    _onBottomNavigation(
+                      index,
+                      parent,
+                    );
+                  },
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
+}
+
+class _ParentPresence {
+  const _ParentPresence({required this.name, required this.month});
+
+  final String name;
+  final PresenceMonth month;
 }
 
 // CARTE DES MODULES
@@ -434,14 +563,14 @@ class _DashboardParentState extends State<DashboardParent> {
 class _ParentDashboardTile extends StatelessWidget {
   const _ParentDashboardTile({
     required this.title,
+    required this.subtitle,
     required this.icon,
-    required this.color,
     required this.onTap,
   });
 
   final String title;
+  final String subtitle;
   final IconData icon;
-  final Color color;
   final VoidCallback onTap;
 
   @override
@@ -459,28 +588,45 @@ class _ParentDashboardTile extends StatelessWidget {
               color: const Color(0xffE9EDF4),
             ),
           ),
-          padding: const EdgeInsets.symmetric(
-            horizontal: 5,
-            vertical: 7,
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+          padding: const EdgeInsets.all(13),
+          child: Row(
             children: [
-              Icon(
-                icon,
-                size: 23,
-                color: color,
+              Container(
+                width: 39,
+                height: 39,
+                decoration: BoxDecoration(
+                  color: AdminStyle.tint,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, size: 21, color: _parentColor),
               ),
-              const SizedBox(height: 8),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xff344054),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AdminStyle.text,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AdminStyle.muted,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

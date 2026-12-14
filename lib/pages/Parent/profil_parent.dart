@@ -1,6 +1,6 @@
-
 import 'package:flutter/material.dart';
 
+import '../Admin/admin_style.dart';
 import '../dashboard_shell.dart';
 
 class ProfilParentPage extends StatelessWidget {
@@ -8,10 +8,9 @@ class ProfilParentPage extends StatelessWidget {
 
   final Map<String, dynamic> parent;
 
-  static const Color _primary = Color(0xff25324B);
-  static const Color _accent = Color(0xff7B4DD8);
-  static const Color _background = Color(0xffE9ECF1);
-  static const Color _muted = Color(0xff737D8C);
+  static const Color _primary = AdminStyle.text;
+  static const Color _background = Color(0xffEEF2F7);
+  static const Color _muted = AdminStyle.muted;
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +36,7 @@ class ProfilParentPage extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: const Color(0xff35435D),
+              color: AdminStyle.primary,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
@@ -46,7 +45,7 @@ class ProfilParentPage extends StatelessWidget {
                   width: 64,
                   height: 64,
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.13),
+                    color: Colors.white.withValues(alpha: 0.13),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Icon(
@@ -145,10 +144,10 @@ class _ParentInfo extends StatelessWidget {
         vertical: 16,
       ),
       decoration: BoxDecoration(
-        color: const Color(0xffF9FAFB),
+        color: Colors.white,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: const Color(0xffDEE2E9),
+          color: AdminStyle.border,
         ),
       ),
       child: Row(
@@ -157,12 +156,12 @@ class _ParentInfo extends StatelessWidget {
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: const Color(0xffEEE8FA),
+              color: AdminStyle.tint,
               borderRadius: BorderRadius.circular(9),
             ),
             child: Icon(
               icon,
-              color: const Color(0xff7B4DD8),
+              color: AdminStyle.primary,
               size: 20,
             ),
           ),
@@ -175,7 +174,7 @@ class _ParentInfo extends StatelessWidget {
                   label,
                   style: const TextStyle(
                     fontSize: 12,
-                    color: Color(0xff737D8C),
+                    color: AdminStyle.muted,
                   ),
                 ),
                 const SizedBox(height: 5),
@@ -184,7 +183,7 @@ class _ParentInfo extends StatelessWidget {
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xff25324B),
+                    color: AdminStyle.text,
                   ),
                 ),
               ],

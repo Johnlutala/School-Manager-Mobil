@@ -114,7 +114,9 @@ class MobileApi {
       }}');
       final privateMessage =
           endpoint.startsWith('/rest/v1/mobile/parent/messages') ||
-          endpoint.startsWith('/rest/v1/mobile/messagerie');
+              endpoint.startsWith('/rest/v1/mobile/messagerie') ||
+              endpoint.startsWith('/rest/v1/mobile/parent/enfants/') ||
+              endpoint.startsWith('/rest/v1/parent/presences');
       debugPrint(
         '║ BODY         : ${privateMessage ? '[masqué]' : body == null ? 'Aucun' : jsonEncode(body)}',
       );
@@ -348,7 +350,8 @@ class MobileApi {
       throw const MobileApiException('Réponse de renouvellement invalide.');
     }
     if (await _sessionService.refreshToken() != refreshToken) {
-      throw const MobileApiException('La session a changé. Veuillez réessayer.');
+      throw const MobileApiException(
+          'La session a changé. Veuillez réessayer.');
     }
     final currentToken = await _sessionService.token();
     if (currentToken != previousToken &&
@@ -423,6 +426,15 @@ class MobileApi {
   Future<Map<String, dynamic>> parentChild(int id) =>
       get('/rest/v1/mobile/parent/enfants/$id');
 
+  Future<Map<String, dynamic>> parentPresenceReport({
+    required DateTime from,
+    required DateTime to,
+  }) =>
+      get('/rest/v1/parent/presences', queryParameters: {
+        'from': from.toIso8601String().substring(0, 10),
+        'to': to.toIso8601String().substring(0, 10),
+      });
+
   Future<Map<String, dynamic>> parentMessageSchools() =>
       get('/rest/v1/mobile/parent/messages');
 
@@ -445,7 +457,8 @@ class MobileApi {
   Future<Map<String, dynamic>> schoolMessages(int schoolId) =>
       get('/rest/v1/mobile/messagerie/ecoles/$schoolId');
 
-  Future<Map<String, dynamic>> sendSchoolMessage(int schoolId, String content) =>
+  Future<Map<String, dynamic>> sendSchoolMessage(
+          int schoolId, String content) =>
       post('/rest/v1/mobile/messagerie/ecoles/$schoolId',
           body: {'contenu': content});
 

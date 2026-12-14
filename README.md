@@ -70,6 +70,12 @@ du serveur.
 - **Professeur** : consultation/saisie des cotations et création, modification et soumission des préparations.
 - **Direction / administrateur** : validation des cotations et préparations, consultation des utilisateurs, calcul et consultation des bulletins annuels.
 
+Dans le dossier de chaque enfant, l'onglet « Présence » présente le mois choisi
+en entier, les heures d'arrivée disponibles et un résumé. « M » indique une
+absence accompagnée d'une observation ; les jours non renseignés ne sont pas
+comptés comme absents et les retards sont comptés séparément. L'accueil parent
+affiche le résumé du mois courant pour chaque enfant.
+
 Dans le menu administrateur, « Messages » donne accès aux conversations
 existantes avec les parents et le personnel ; l'administrateur peut y répondre.
 Pour les messages envoyés, une coche indique l'envoi, deux coches grises

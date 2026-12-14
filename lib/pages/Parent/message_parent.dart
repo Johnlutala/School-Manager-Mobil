@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../api/mobile_api.dart';
+import '../Admin/admin_style.dart';
 import '../dashboard_shell.dart';
 import 'dart:async';
 
@@ -37,8 +38,10 @@ class _MessagesParentPageState extends State<MessagesParentPage> {
       future: _schools,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(
-            child: CircularProgressIndicator(color: _green),
+          return Center(
+            child: CircularProgressIndicator(
+              color: widget.isParent ? AdminStyle.primary : _green,
+            ),
           );
         }
 
@@ -94,6 +97,7 @@ class _MessagesParentPageState extends State<MessagesParentPage> {
 
         return _SchoolList(
           schools: schools,
+          isParent: widget.isParent,
           onSelect: (school) {
             setState(() => _selectedSchool = school);
           },
@@ -110,20 +114,23 @@ class _MessagesParentPageState extends State<MessagesParentPage> {
 class _SchoolList extends StatelessWidget {
   const _SchoolList({
     required this.schools,
+    required this.isParent,
     required this.onSelect,
   });
 
   final List<Map<String, dynamic>> schools;
+  final bool isParent;
   final ValueChanged<Map<String, dynamic>> onSelect;
 
   @override
   Widget build(BuildContext context) {
+    final primary = isParent ? AdminStyle.primary : _green;
     return Column(
       children: [
         Container(
           width: double.infinity,
           padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
-          color: _green,
+          color: primary,
           child: const Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -170,10 +177,10 @@ class _SchoolList extends StatelessWidget {
                 ),
                 leading: CircleAvatar(
                   radius: 27,
-                  backgroundColor: _green.withValues(alpha: .12),
-                  child: const Icon(
+                  backgroundColor: primary.withValues(alpha: .12),
+                  child: Icon(
                     Icons.school_rounded,
-                    color: _green,
+                    color: primary,
                     size: 27,
                   ),
                 ),
@@ -334,13 +341,14 @@ class _ConversationState extends State<_Conversation> {
 
   @override
   Widget build(BuildContext context) {
+    final primary = widget.isParent ? AdminStyle.primary : _green;
     return Column(
       children: [
         // EN-TÊTE
         Container(
           height: 68,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          color: _green,
+          color: primary,
           child: Row(
             children: [
               if (widget.onBack != null)
@@ -356,8 +364,8 @@ class _ConversationState extends State<_Conversation> {
                 backgroundColor: Colors.white,
                 child: Text(
                   _initials(widget.schoolName),
-                  style: const TextStyle(
-                    color: _green,
+                  style: TextStyle(
+                    color: primary,
                     fontWeight: FontWeight.bold,
                     fontSize: 16,
                   ),
@@ -415,16 +423,17 @@ class _ConversationState extends State<_Conversation> {
         // ZONE DES MESSAGES
         Expanded(
           child: Container(
-            decoration: const BoxDecoration(
-              color: _chatBackground,
+            decoration: BoxDecoration(
+              color:
+                  widget.isParent ? const Color(0xffF0F2F5) : _chatBackground,
             ),
             child: FutureBuilder<Map<String, dynamic>>(
               future: _messages,
               builder: (context, snapshot) {
                 if (snapshot.connectionState != ConnectionState.done &&
                     !snapshot.hasData) {
-                  return const Center(
-                    child: CircularProgressIndicator(color: _green),
+                  return Center(
+                    child: CircularProgressIndicator(color: primary),
                   );
                 }
 
@@ -446,16 +455,16 @@ class _ConversationState extends State<_Conversation> {
                         color: Colors.white.withValues(alpha: .85),
                         borderRadius: BorderRadius.circular(18),
                       ),
-                      child: const Column(
+                      child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
                             Icons.waving_hand_rounded,
-                            color: _green,
+                            color: primary,
                             size: 35,
                           ),
-                          SizedBox(height: 12),
-                          Text(
+                          const SizedBox(height: 12),
+                          const Text(
                             'Bienvenue dans votre messagerie !',
                             textAlign: TextAlign.center,
                             style: TextStyle(
@@ -464,8 +473,8 @@ class _ConversationState extends State<_Conversation> {
                               fontSize: 15,
                             ),
                           ),
-                          SizedBox(height: 7),
-                          Text(
+                          const SizedBox(height: 7),
+                          const Text(
                             'Envoyez votre premier message à la direction de votre établissement.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
@@ -492,6 +501,7 @@ class _ConversationState extends State<_Conversation> {
                     return _MessageBubble(
                       message: message,
                       mine: message['deParent'] == true,
+                      isParent: widget.isParent,
                     );
                   },
                 );
@@ -550,7 +560,7 @@ class _ConversationState extends State<_Conversation> {
                   child: IconButton(
                     onPressed: _sending ? null : _send,
                     style: IconButton.styleFrom(
-                      backgroundColor: _green,
+                      backgroundColor: primary,
                       foregroundColor: Colors.white,
                       disabledBackgroundColor: Colors.grey.shade400,
                       shape: const CircleBorder(),
@@ -584,10 +594,12 @@ class _MessageBubble extends StatelessWidget {
   const _MessageBubble({
     required this.message,
     required this.mine,
+    required this.isParent,
   });
 
   final Map<String, dynamic> message;
   final bool mine;
+  final bool isParent;
 
   @override
   Widget build(BuildContext context) {
@@ -615,7 +627,9 @@ class _MessageBubble extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.fromLTRB(12, 9, 10, 7),
         decoration: BoxDecoration(
-          color: mine ? _greenLight : Colors.white,
+          color: mine
+              ? (isParent ? const Color(0xffDDE9F4) : _greenLight)
+              : Colors.white,
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(15),
             topRight: const Radius.circular(15),

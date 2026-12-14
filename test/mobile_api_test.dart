@@ -141,6 +141,26 @@ void main() {
     client.close();
   });
 
+  test('requests the parent presence report for the selected dates', () async {
+    final client = MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/rest/v1/parent/presences');
+      expect(request.url.queryParameters, {
+        'from': '2024-02-01',
+        'to': '2024-02-29',
+      });
+      return http.Response(
+        jsonEncode({'code': '0', 'data': {'enfants': []}}),
+        200,
+      );
+    });
+    await MobileApi(client: client).parentPresenceReport(
+      from: DateTime(2024, 2, 1),
+      to: DateTime(2024, 2, 29),
+    );
+    client.close();
+  });
+
   test('refuses protected requests when no token is stored', () async {
     SharedPreferences.setMockInitialValues({});
     var requestSent = false;
