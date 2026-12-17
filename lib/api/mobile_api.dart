@@ -95,9 +95,7 @@ class MobileApi {
         request.body = jsonEncode(body);
       }
 
-      // =====================================================
       // CONFIGURATION ET REQUÊTE ENVOYÉE
-      // =====================================================
 
       debugPrint('');
       debugPrint('╔══════════════════════════════════════════════════');
@@ -122,9 +120,7 @@ class MobileApi {
       );
       debugPrint('╚══════════════════════════════════════════════════');
 
-      // =====================================================
       // ENVOI DE LA REQUÊTE
-      // =====================================================
 
       final streamed =
           await _client.send(request).timeout(const Duration(seconds: 20));
@@ -134,9 +130,7 @@ class MobileApi {
 
       stopwatch.stop();
 
-      // =====================================================
       // RÉPONSE REÇUE
-      // =====================================================
 
       debugPrint('');
       debugPrint('╔══════════════════════════════════════════════════');
@@ -182,9 +176,8 @@ class MobileApi {
         debugPrint('PARENT API DATA TYPE : ${decoded['data'].runtimeType}');
       }
 
-      // =====================================================
       // GESTION DES ERREURS HTTP
-      // =====================================================
+
       if (decoded is! Map<String, dynamic>) {
         throw const MobileApiException(
           'Le format de la réponse du serveur est invalide.',
@@ -366,10 +359,7 @@ class MobileApi {
     return accessToken;
   }
 
-  // =====================================================
   // CONSTRUCTION DE L'URL
-  // =====================================================
-
   Uri _uri(
     String endpoint,
     Map<String, String?> queryParameters,
@@ -396,27 +386,18 @@ class MobileApi {
     return parameters.isEmpty ? uri : uri.replace(queryParameters: parameters);
   }
 
-  // =====================================================
   // ESPACE COMMUN
-  // =====================================================
-
   Future<Map<String, dynamic>> me() => get('/rest/v1/mobile/me');
 
-  // =====================================================
   // ESPACE ÉLÈVE
-  // =====================================================
-
   Future<Map<String, dynamic>> studentSchedule() =>
       get('/rest/v1/mobile/eleve/emploi-du-temps');
-
   Future<Map<String, dynamic>> studentProfile() =>
       get('/rest/v1/mobile/eleve/profil');
 
   Future<Map<String, dynamic>> studentPresences() => studentProfile();
 
-  // =====================================================
   // ESPACE PARENT
-  // =====================================================
   Future<Map<String, dynamic>> parentChildren() =>
       get('/rest/v1/mobile/parent/enfants');
 
@@ -480,10 +461,7 @@ class MobileApi {
       post('/rest/v1/mobile/messagerie/conversations/$type/$personId/$schoolId',
           body: {'contenu': content});
 
-  // =====================================================
   // ESPACE PROFESSEUR
-  // =====================================================
-
   Future<Map<String, dynamic>> teacherDashboard() =>
       get('/rest/v1/mobile/professeur/tableau-de-bord');
 
@@ -540,15 +518,49 @@ class MobileApi {
         '/rest/v1/mobile/professeur/preparations/$id/soumettre',
       );
 
-  Future<Map<String, dynamic>> teacherGradePeriods(
-    int courseId,
-  ) =>
-      get(
-        '/rest/v1/mobile/professeur/cotations/periodes',
-        queryParameters: {
-          'coursId': '$courseId',
-        },
-      );
+  Future<Map<String, dynamic>> teacherGradePeriods(int courseId) async {
+    // Réutiliser l'endpoint existant des cotations.
+    final response = await teacherGrades();
+
+    final rawCotations = response['cotations'];
+
+    if (rawCotations is! List) {
+      return {'periodes': <Map<String, dynamic>>[]};
+    }
+
+    final Map<int, Map<String, dynamic>> uniquePeriods = {};
+
+    for (final item in rawCotations) {
+      if (item is! Map) continue;
+
+      final cotation = Map<String, dynamic>.from(item);
+
+      final cours = cotation['cours'];
+      if (cours is! Map) continue;
+
+      // Ne garder que les cotations du cours sélectionné.
+      if (int.tryParse('${cours['id']}') != courseId) {
+        continue;
+      }
+
+      final evaluation = cotation['evaluation'];
+      if (evaluation is! Map) continue;
+
+      final periode = Map<String, dynamic>.from(evaluation);
+
+      final evaluationId = int.tryParse('${periode['id']}');
+      if (evaluationId == null) continue;
+
+      // Une seule occurrence par évaluation.
+      uniquePeriods.putIfAbsent(evaluationId, () => periode);
+    }
+
+    final periodes = uniquePeriods.values.toList();
+
+     return {
+      'periodes': periodes,
+    };
+  }
 
   /// Récupérer tous les messages reçus par le professeur.
   Future<Map<String, dynamic>> teacherMessages() =>
@@ -705,9 +717,7 @@ class MobileApi {
         },
       );
 
-  // =====================================================
   // BULLETINS ANNUELS
-  // =====================================================
 
   Future<Map<String, dynamic>> calculateAnnualReports({
     required int schoolId,

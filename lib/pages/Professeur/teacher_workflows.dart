@@ -21,6 +21,7 @@ class _TeacherGradesPageState extends State<TeacherGradesPage> {
   String _courseFilter = 'Tous';
   String _classFilter = 'Toutes';
   String _statusFilter = 'Tous';
+  final Map<int, Future<List<Map<String, dynamic>>>> _coursePeriods = {};
 
   @override
   void initState() {
@@ -35,6 +36,7 @@ class _TeacherGradesPageState extends State<TeacherGradesPage> {
   }
 
   Future<void> _refresh() async {
+    _coursePeriods.clear();
     final request = _api.teacherGrades();
     setState(() => _future = request);
     await request;
@@ -46,8 +48,15 @@ class _TeacherGradesPageState extends State<TeacherGradesPage> {
     String key,
   ) {
     final values = notes
-        .map(
-            (note) => dashboardText(_record(note, parent), [key], fallback: ''))
+        .map((note) {
+          final record = _record(note, parent);
+
+          if (parent == 'cours' && key == 'classe') {
+            return _courseClassName(record);
+          }
+
+          return dashboardText(record, [key], fallback: '');
+        })
         .where((value) => value.isNotEmpty)
         .toSet()
         .toList()
@@ -68,7 +77,7 @@ class _TeacherGradesPageState extends State<TeacherGradesPage> {
 
       final studentName = dashboardText(student, ['nom']);
       final courseName = dashboardText(course, ['nom']);
-      final className = dashboardText(course, ['classe']);
+      final className = _courseClassName(course);
       final evaluationName = dashboardText(evaluation, ['nom']);
       final status = dashboardText(note, ['statut'], fallback: 'brouillon');
 
@@ -91,6 +100,8 @@ class _TeacherGradesPageState extends State<TeacherGradesPage> {
   }
 
   Future<void> _editGrade([Map<String, dynamic>? note]) async {
+    final isNew = note == null || _id(note['id']) == null;
+
     final evaluation = _record(note, 'evaluation');
     final course = _record(note, 'cours');
     final student = _record(note, 'eleve');
@@ -108,7 +119,16 @@ class _TeacherGradesPageState extends State<TeacherGradesPage> {
       context: context,
       builder: (_) => _GradeEditorDialog(
         initial: initial,
-        isNew: note == null,
+        isNew: isNew,
+        courseName:
+            dashboardText(course, ['nom'], fallback: 'Cours non identifié'),
+        evaluationName: dashboardText(
+          evaluation,
+          ['nom', 'libelle'],
+          fallback: 'Évaluation non identifiée',
+        ),
+        studentName:
+            dashboardText(student, ['nom'], fallback: 'Élève non identifié'),
       ),
     );
 
@@ -120,17 +140,20 @@ class _TeacherGradesPageState extends State<TeacherGradesPage> {
 
     if (courseId == null || evaluationId == null || studentId == null) {
       _showMessage(
-          'Les identifiants du cours, de l’évaluation ou de l’élève sont invalides.');
+        'Les identifiants du cours, de l’évaluation ou de l’élève sont invalides.',
+      );
       return;
     }
 
     try {
       await _api.saveTeacherGrades(
         courseId: courseId,
-        mode: note == null ? 'noter' : 'modifier',
+        mode: isNew ? 'noter' : 'modifier',
         action: result.action,
         grades: {
-          '$evaluationId': {'$studentId': result.score},
+          '$evaluationId': {
+            '$studentId': result.score,
+          },
         },
       );
 
@@ -173,13 +196,8 @@ class _TeacherGradesPageState extends State<TeacherGradesPage> {
 
     for (final note in notes) {
       final course = _record(note, 'cours');
-      final evaluation = _record(note, 'evaluation');
 
-      final className = dashboardText(
-        course,
-        ['classe'],
-        fallback: 'Classe non définie',
-      );
+      final className = _courseClassName(course);
 
       final courseName = dashboardText(
         course,
@@ -187,13 +205,7 @@ class _TeacherGradesPageState extends State<TeacherGradesPage> {
         fallback: 'Cours non défini',
       );
 
-      final evaluationName = dashboardText(
-        evaluation,
-        ['nom'],
-        fallback: 'Évaluation',
-      );
-
-      final key = '$className|||$courseName|||$evaluationName';
+      final key = '$className|||$courseName';
 
       groups.putIfAbsent(key, () => []);
       groups[key]!.add(note);
@@ -205,139 +217,446 @@ class _TeacherGradesPageState extends State<TeacherGradesPage> {
   Widget _buildGradeTable(
     String className,
     String courseName,
-    String evaluationName,
     List<Map<String, dynamic>> notes,
   ) {
-    final firstEvaluation = _record(notes.first, 'evaluation');
+    final courseId = _id(_record(notes.first, 'cours')['id']);
+    final periodsFuture = courseId == null
+        ? Future.value(<Map<String, dynamic>>[])
+        : _coursePeriods.putIfAbsent(
+            courseId,
+            () async {
+              final response = await _api.teacherGradePeriods(courseId);
+              return dashboardRecords(
+                response,
+                ['periodes', 'périodes', 'periods'],
+              );
+            },
+          );
 
-    final maximum = dashboardText(
-      firstEvaluation,
-      ['bareme'],
-      fallback: '—',
-    );
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: periodsFuture,
+      builder: (context, snapshot) {
+        final allowedPeriods = snapshot.data ?? const [];
+        final periodsByKey = <String, Map<String, dynamic>>{};
 
-    // Trier les élèves par ordre alphabétique.
-    notes.sort((a, b) {
-      final studentA = _record(a, 'eleve');
-      final studentB = _record(b, 'eleve');
+        for (final period in allowedPeriods) {
+          periodsByKey[_periodKey(period)] = period;
+        }
+        for (final note in notes) {
+          final period = _periodForNote(note);
+          if (period != null) {
+            periodsByKey.putIfAbsent(_periodKey(period), () => period);
+          }
+        }
 
-      return dashboardText(studentA, ['nom'])
-          .compareTo(dashboardText(studentB, ['nom']));
-    });
+        final periods = periodsByKey.values.toList()..sort(_comparePeriods);
+        final visiblePeriods = periods;
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      elevation: 0,
-      color: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0xffE8ECF2)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Classe : $className',
-              style: const TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 16,
-                color: Color(0xff172033),
-              ),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              'Cours : $courseName',
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                color: _teacherColor,
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              'Évaluation : $evaluationName',
-              style: const TextStyle(
-                color: Color(0xff667085),
-                fontSize: 12,
-              ),
-            ),
-            const SizedBox(height: 14),
+        final studentsById = <String, Map<String, dynamic>>{};
+        final gradesByStudentAndPeriod =
+            <String, Map<String, Map<String, dynamic>>>{};
+        for (final note in notes) {
+          final student = _record(note, 'eleve');
+          final studentId = _id(student['id'])?.toString() ??
+              dashboardText(student, ['nom'], fallback: 'Élève non identifié');
+          studentsById[studentId] = student;
 
-            // Tableau des élèves et des cotes.
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: DataTable(
-                headingRowColor: WidgetStateProperty.all(
-                  const Color(0xffF5F7FB),
-                ),
-                headingTextStyle: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xff172033),
-                ),
-                columns: [
-                  const DataColumn(label: Text('Noms')),
-                  DataColumn(
-                    numeric: true,
-                    label: Text(maximum),
+          final period = _periodForNote(note);
+          if (period == null) continue;
+          gradesByStudentAndPeriod.putIfAbsent(
+              studentId, () => {})[_periodKey(period)] = note;
+        }
+
+        final studentIds = studentsById.keys.toList()
+          ..sort((a, b) => dashboardText(studentsById[a]!, ['nom'])
+              .compareTo(dashboardText(studentsById[b]!, ['nom'])));
+        final currentPeriod = periods.cast<Map<String, dynamic>?>().firstWhere(
+              (period) => period != null && _isCurrentPeriod(period),
+              orElse: () => null,
+            );
+
+        return Card(
+          margin: const EdgeInsets.only(bottom: 16),
+          elevation: 0,
+          color: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: Color(0xffE8ECF2)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  className,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                    color: Color(0xff172033),
                   ),
-                  const DataColumn(label: Text('Actions')),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  'Cours : $courseName',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: _teacherColor,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Période en cours : ${currentPeriod == null ? 'Non définie' : _gradePeriodLabel(currentPeriod)}',
+                  style: const TextStyle(
+                    color: Color(0xff475467),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'PÉRIODES AUTORISÉES PAR L’ADMINISTRATION',
+                  style: TextStyle(
+                    color: Color(0xff667085),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: .3,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                if (snapshot.connectionState != ConnectionState.done &&
+                    periods.isEmpty)
+                  const LinearProgressIndicator(
+                    color: _teacherColor,
+                    minHeight: 2,
+                  )
+                else if (periods.isEmpty)
+                  const Text(
+                    'Aucune période autorisée.',
+                    style: TextStyle(color: Color(0xff667085)),
+                  )
+                else
+                  Wrap(
+                    spacing: 7,
+                    runSpacing: 7,
+                    children: periods.map((period) {
+                      final current = _isCurrentPeriod(period);
+                      final open = _isPeriodAllowed(period);
+                      final color = current
+                          ? _teacherColor
+                          : open
+                              ? const Color(0xff159A6B)
+                              : const Color(0xff667085);
+                      final status = current
+                          ? 'En cours'
+                          : open
+                              ? 'Ouverte'
+                              : 'Non ouverte';
+                      return Chip(
+                        label: Text('${_gradePeriodLabel(period)} • $status'),
+                        backgroundColor: color.withValues(alpha: .10),
+                        labelStyle: TextStyle(
+                          color: color,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        side: BorderSide.none,
+                        visualDensity: VisualDensity.compact,
+                      );
+                    }).toList(),
+                  ),
+                if (snapshot.hasError) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Impossible de charger les périodes autorisées : ${snapshot.error}',
+                    style: const TextStyle(
+                      color: Color(0xffB42318),
+                      fontSize: 12,
+                    ),
+                  ),
                 ],
-                rows: [
-                  for (int i = 0; i < notes.length; i++)
-                    DataRow(
-                      cells: [
-                        DataCell(
-                          SizedBox(
-                            width: 220,
-                            child: Text(
-                              '${i + 1}. ${dashboardText(
-                                _record(notes[i], 'eleve'),
-                                ['nom'],
-                                fallback: 'Élève non identifié',
-                              )}',
+                const SizedBox(height: 14),
+                if (visiblePeriods.isEmpty)
+                  const _EmptyWorkflow(
+                    'Aucune période autorisée ne contient de cotation.',
+                  )
+                else
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: DataTable(
+                      headingRowColor:
+                          WidgetStateProperty.all(const Color(0xffF5F7FB)),
+                      headingTextStyle: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xff172033),
+                      ),
+                      columns: [
+                        const DataColumn(label: Text('Noms')),
+                        ...visiblePeriods.map((period) {
+                          final maximum = _maximumForPeriod(notes, period);
+
+                          return DataColumn(
+                            numeric: true,
+                            label: Text(
+                              '${_gradePeriodLabel(period)}\nMax : ${maximum ?? '—'}',
+                              textAlign: TextAlign.center,
                             ),
+                          );
+                        }),
+                      ],
+                      rows: [
+                        for (var index = 0; index < studentIds.length; index++)
+                          DataRow(
+                            cells: [
+                              DataCell(
+                                SizedBox(
+                                  width: 220,
+                                  child: Text(
+                                    '${index + 1}. ${dashboardText(
+                                      studentsById[studentIds[index]]!,
+                                      ['nom'],
+                                      fallback: 'Élève non identifié',
+                                    )}',
+                                  ),
+                                ),
+                              ),
+                              ...visiblePeriods.map((period) {
+                                final student =
+                                    studentsById[studentIds[index]]!;
+                                final studentId = studentIds[index];
+                                final periodKey = _periodKey(period);
+
+                                final note = gradesByStudentAndPeriod[studentId]
+                                    ?[periodKey];
+
+                                final maximum =
+                                    _maximumForPeriod(notes, period);
+
+                                // L'action est liée à CETTE période et à CET élève.
+                                final editable = _isPeriodAllowed(period);
+
+                                return DataCell(
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        note == null
+                                            ? '—'
+                                            : dashboardText(note, ['cote']),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          color: _teacherColor,
+                                        ),
+                                      ),
+                                      if (editable)
+                                        IconButton(
+                                          tooltip: note == null
+                                              ? 'Ajouter une cote'
+                                              : 'Modifier cette cote',
+                                          visualDensity: VisualDensity.compact,
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(
+                                            minWidth: 34,
+                                            minHeight: 34,
+                                          ),
+                                          onPressed: () {
+                                            final gradeToEdit = note ??
+                                                {
+                                                  'eleve': student,
+                                                  'cours': _record(
+                                                      notes.first, 'cours'),
+                                                  'evaluation': period,
+                                                  'cote': '',
+                                                };
+
+                                            _editGrade(gradeToEdit);
+                                          },
+                                          icon: const Icon(
+                                            Icons.edit_outlined,
+                                            size: 18,
+                                            color: _teacherColor,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                            ],
                           ),
-                        ),
-                        DataCell(
-                          Text(
-                            dashboardText(notes[i], ['cote']),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              color: _teacherColor,
-                            ),
-                          ),
-                        ),
-                        DataCell(
-                          IconButton(
-                            tooltip: 'Modifier la cote',
-                            onPressed: () => _editGrade(notes[i]),
-                            icon: const Icon(
-                              Icons.edit_outlined,
-                              color: _teacherColor,
-                            ),
-                          ),
-                        ),
                       ],
                     ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 5),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Text(
-                '${notes.length} élève(s)',
-                style: const TextStyle(
-                  color: Color(0xff667085),
-                  fontSize: 12,
+                  ),
+                const SizedBox(height: 5),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    '${studentsById.length} élève(s)',
+                    style: const TextStyle(
+                      color: Color(0xff667085),
+                      fontSize: 12,
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
+  }
+
+  Map<String, dynamic>? _periodForNote(Map<String, dynamic> note) {
+    // Dans la réponse API actuelle, l'évaluation représente
+    // directement la période : Période 1, Période 2, etc.
+    final evaluation = _record(note, 'evaluation');
+
+    final evaluationId = _id(evaluation['id']);
+    if (evaluationId == null) return null;
+
+    return {
+      ...evaluation,
+      'id': evaluationId,
+      'libelle':
+          evaluation['nom'] ?? evaluation['libelle'] ?? 'Période $evaluationId',
+      'bareme': evaluation['bareme'],
+    };
+  }
+
+  String _periodKey(Map<String, dynamic> period) {
+    final id = _id(
+      period['id'] ??
+          period['evaluationId'] ??
+          period['evaluation_id'] ??
+          period['periodeId'] ??
+          period['periode_id'],
+    );
+
+    return id != null
+        ? 'id:$id'
+        : 'label:${_gradePeriodLabel(period).toLowerCase()}';
+  }
+
+  String _gradePeriodLabel(Map<String, dynamic> period) => dashboardText(
+        period,
+        ['libelle', 'nom', 'titre', 'designation', 'numero', 'periode'],
+        fallback: 'Période ${period['id'] ?? ''}',
+      );
+
+  int _comparePeriods(
+    Map<String, dynamic> first,
+    Map<String, dynamic> second,
+  ) {
+    final firstNumber = _id(first['numero'] ?? first['ordre']);
+    final secondNumber = _id(second['numero'] ?? second['ordre']);
+    if (firstNumber != null && secondNumber != null) {
+      return firstNumber.compareTo(secondNumber);
+    }
+    return _gradePeriodLabel(first).compareTo(_gradePeriodLabel(second));
+  }
+
+  int? _periodFlag(Map<String, dynamic> period, List<String> keys) {
+    for (final key in keys) {
+      final value = period[key];
+      if (value is bool) return value ? 1 : 0;
+      if (value is num) return value == 0 ? 0 : 1;
+      if (value != null) {
+        final normalized = value
+            .toString()
+            .trim()
+            .toLowerCase()
+            .replaceAll('_', ' ')
+            .replaceAll('-', ' ')
+            .replaceAll('é', 'e')
+            .replaceAll('è', 'e');
+        if (['true', '1', 'oui', 'yes', 'ouvert', 'ouverte', 'actif'].contains(
+          normalized,
+        )) {
+          return 1;
+        }
+        if ([
+          'false',
+          '0',
+          'non',
+          'no',
+          'ferme',
+          'fermee',
+          'non ouverte',
+          'non ouvert',
+          'inactif',
+        ].contains(normalized)) {
+          return 0;
+        }
+      }
+    }
+    return null;
+  }
+
+  bool _isCurrentPeriod(Map<String, dynamic> period) {
+    final current = _periodFlag(period, [
+      'enCours',
+      'en_cours',
+      'courante',
+      'estEnCours',
+      'isCurrent',
+      'is_current',
+      'current',
+    ]);
+    final status = _normalizedPeriodStatus(period);
+    return current == 1 ||
+        status.contains('en cours') ||
+        status.contains('current');
+  }
+
+  bool _isPeriodAllowed(Map<String, dynamic> period) {
+    final allowed = _periodFlag(period, [
+      'autorisee',
+      'autorisée',
+      'autorise',
+      'authorized',
+      'isAuthorized',
+      'is_authorized',
+      'ouverte',
+      'ouvert',
+      'isOpen',
+      'is_open',
+      'open',
+    ]);
+
+    if (allowed != null) return allowed == 1;
+
+    final status = _normalizedPeriodStatus(period);
+
+    if (status.contains('ferme') ||
+        status.contains('closed') ||
+        status.contains('non ouvert')) {
+      return false;
+    }
+
+    // Sans information explicite de l'administration,
+    // on ne permet pas la modification.
+    return false;
+  }
+
+  String _normalizedPeriodStatus(Map<String, dynamic> period) =>
+      dashboardText(period, ['statut', 'status'], fallback: '')
+          .toLowerCase()
+          .replaceAll('_', ' ')
+          .replaceAll('-', ' ')
+          .replaceAll('é', 'e')
+          .replaceAll('è', 'e');
+
+  String? _maximumForPeriod(
+    List<Map<String, dynamic>> notes,
+    Map<String, dynamic> period,
+  ) {
+    for (final note in notes) {
+      final notePeriod = _periodForNote(note);
+      if (notePeriod != null && _periodKey(notePeriod) == _periodKey(period)) {
+        final maximum = _record(note, 'evaluation')['bareme'];
+        if (maximum != null) return maximum.toString();
+      }
+    }
+    final maximum = period['bareme'] ?? period['maximum'] ?? period['max'];
+    return maximum?.toString();
   }
 
   Widget _buildFilters(List<Map<String, dynamic>> notes) {
@@ -474,7 +793,6 @@ class _TeacherGradesPageState extends State<TeacherGradesPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: const Color(0xffF5F7FB),
-        
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () async {
             final result = await Navigator.push<bool>(
@@ -601,7 +919,6 @@ class _TeacherGradesPageState extends State<TeacherGradesPage> {
                       return _buildGradeTable(
                         parts[0],
                         parts[1],
-                        parts[2],
                         entry.value,
                       );
                     }),
@@ -635,13 +952,222 @@ class _GradeEditorDialog extends StatefulWidget {
   const _GradeEditorDialog({
     required this.initial,
     required this.isNew,
+    required this.courseName,
+    required this.evaluationName,
+    required this.studentName,
   });
 
   final _GradeInput initial;
   final bool isNew;
 
+  final String courseName;
+  final String evaluationName;
+  final String studentName;
+
   @override
   State<_GradeEditorDialog> createState() => _GradeEditorDialogState();
+}
+
+class _GradeEditorDialogState extends State<_GradeEditorDialog> {
+  final _formKey = GlobalKey<FormState>();
+
+  late final TextEditingController _courseId;
+  late final TextEditingController _evaluationId;
+  late final TextEditingController _studentId;
+  late final TextEditingController _score;
+  late final TextEditingController _maximum;
+
+  late String _action;
+
+  @override
+  void initState() {
+    super.initState();
+
+    // Les IDs sont conservés en interne pour l'API.
+    _courseId = TextEditingController(
+      text: widget.initial.courseId?.toString() ?? '',
+    );
+
+    _evaluationId = TextEditingController(
+      text: widget.initial.evaluationId?.toString() ?? '',
+    );
+
+    _studentId = TextEditingController(
+      text: widget.initial.studentId?.toString() ?? '',
+    );
+
+    _score = TextEditingController(
+      text: widget.initial.score,
+    );
+
+    _maximum = TextEditingController(
+      text: widget.initial.maximum,
+    );
+
+    _action = widget.initial.action;
+  }
+
+  @override
+  void dispose() {
+    _courseId.dispose();
+    _evaluationId.dispose();
+    _studentId.dispose();
+    _score.dispose();
+    _maximum.dispose();
+
+    super.dispose();
+  }
+
+  String? _validateScore(String? value) {
+    final score = double.tryParse(
+      (value ?? '').trim().replaceAll(',', '.'),
+    );
+
+    if (score == null) {
+      return 'Saisissez une cote valide.';
+    }
+
+    if (score < 0) {
+      return 'La cote ne peut pas être négative.';
+    }
+
+    final maximum = double.tryParse(
+      _maximum.text.trim().replaceAll(',', '.'),
+    );
+
+    if (maximum != null && score > maximum) {
+      return 'La cote ne peut pas dépasser le barème.';
+    }
+
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(
+        widget.isNew ? 'Nouvelle cotation' : 'Modifier la cote',
+      ),
+      content: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                initialValue: widget.courseName,
+                readOnly: true,
+                decoration: const InputDecoration(
+                  labelText: 'Cours',
+                  prefixIcon: Icon(Icons.menu_book_outlined),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                initialValue: widget.evaluationName,
+                readOnly: true,
+                decoration: const InputDecoration(
+                  labelText: 'Évaluation',
+                  prefixIcon: Icon(Icons.assignment_outlined),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                initialValue: widget.studentName,
+                readOnly: true,
+                decoration: const InputDecoration(
+                  labelText: 'Élève',
+                  prefixIcon: Icon(Icons.person_outline),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _score,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText:
+                      'Cote (sur ${_maximum.text.isEmpty ? '…' : _maximum.text})',
+                  prefixIcon: const Icon(Icons.grade_outlined),
+                ),
+                validator: _validateScore,
+              ),
+              if (widget.isNew) ...[
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _maximum,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Barème maximum (facultatif)',
+                    prefixIcon: Icon(Icons.numbers_outlined),
+                  ),
+                  validator: (value) {
+                    if ((value ?? '').trim().isEmpty) {
+                      return null;
+                    }
+
+                    return int.tryParse(value!.trim()) == null
+                        ? 'Saisissez un nombre entier.'
+                        : null;
+                  },
+                  onChanged: (_) => setState(() {}),
+                ),
+              ],
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _action,
+                decoration: const InputDecoration(
+                  labelText: 'Action',
+                  prefixIcon: Icon(Icons.send_outlined),
+                ),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'enregistrer',
+                    child: Text('Enregistrer en brouillon'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'soumettre',
+                    child: Text('Enregistrer et soumettre'),
+                  ),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _action = value);
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Annuler'),
+        ),
+        FilledButton.icon(
+          onPressed: () {
+            if (!_formKey.currentState!.validate()) return;
+
+            Navigator.pop(
+              context,
+              _GradeInput(
+                courseId: int.parse(_courseId.text),
+                evaluationId: int.parse(_evaluationId.text),
+                studentId: int.parse(_studentId.text),
+                score: _score.text.trim(),
+                maximum: _maximum.text.trim(),
+                action: _action,
+              ),
+            );
+          },
+          icon: const Icon(Icons.save_outlined),
+          label: const Text('Enregistrer'),
+        ),
+      ],
+    );
+  }
 }
 
 class _GradeEditorDialogState extends State<_GradeEditorDialog> {
@@ -692,38 +1218,66 @@ class _GradeEditorDialogState extends State<_GradeEditorDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: Text(widget.isNew ? 'Nouvelle cotation' : 'Modifier la cote'),
+        title: Text(
+          widget.isNew ? 'Nouvelle cotation' : 'Modifier la cote',
+        ),
         content: Form(
           key: _formKey,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _IdField(controller: _courseId, label: 'ID du cours'),
-                _IdField(
-                  controller: _evaluationId,
-                  label: 'ID de l’évaluation',
+                TextFormField(
+                  initialValue: widget.courseName,
+                  readOnly: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Cours',
+                    prefixIcon: Icon(Icons.menu_book_outlined),
+                  ),
                 ),
-                _IdField(controller: _studentId, label: 'ID de l’élève'),
+                const SizedBox(height: 12),
+                TextFormField(
+                  initialValue: widget.evaluationName,
+                  readOnly: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Évaluation',
+                    prefixIcon: Icon(Icons.assignment_outlined),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  initialValue: widget.studentName,
+                  readOnly: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Élève',
+                    prefixIcon: Icon(Icons.person_outline),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 TextFormField(
                   controller: _score,
-                  keyboardType: TextInputType.number,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: InputDecoration(
                     labelText:
                         'Cote (sur ${_maximum.text.isEmpty ? '…' : _maximum.text})',
+                    prefixIcon: const Icon(Icons.grade_outlined),
                   ),
                   validator: _validateScore,
                 ),
                 if (widget.isNew) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 12),
                   TextFormField(
                     controller: _maximum,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
                       labelText: 'Barème maximum (facultatif)',
+                      prefixIcon: Icon(Icons.numbers_outlined),
                     ),
                     validator: (value) {
                       if ((value ?? '').trim().isEmpty) return null;
+
                       return int.tryParse(value!.trim()) == null
                           ? 'Saisissez un nombre entier.'
                           : null;
@@ -734,7 +1288,10 @@ class _GradeEditorDialogState extends State<_GradeEditorDialog> {
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: _action,
-                  decoration: const InputDecoration(labelText: 'Action'),
+                  decoration: const InputDecoration(
+                    labelText: 'Action',
+                    prefixIcon: Icon(Icons.send_outlined),
+                  ),
                   items: const [
                     DropdownMenuItem(
                       value: 'enregistrer',
@@ -746,7 +1303,9 @@ class _GradeEditorDialogState extends State<_GradeEditorDialog> {
                     ),
                   ],
                   onChanged: (value) {
-                    if (value != null) setState(() => _action = value);
+                    if (value != null) {
+                      setState(() => _action = value);
+                    }
                   },
                 ),
               ],
@@ -758,9 +1317,10 @@ class _GradeEditorDialogState extends State<_GradeEditorDialog> {
             onPressed: () => Navigator.pop(context),
             child: const Text('Annuler'),
           ),
-          FilledButton(
+          FilledButton.icon(
             onPressed: () {
               if (!_formKey.currentState!.validate()) return;
+
               Navigator.pop(
                 context,
                 _GradeInput(
@@ -773,7 +1333,8 @@ class _GradeEditorDialogState extends State<_GradeEditorDialog> {
                 ),
               );
             },
-            child: const Text('Enregistrer'),
+            icon: const Icon(Icons.save_outlined),
+            label: const Text('Enregistrer'),
           ),
         ],
       );
@@ -2126,8 +2687,12 @@ class _TeacherGradeEntryPageState extends State<TeacherGradeEntryPage> {
 
           final notes = dashboardRecords(data, ['cotations']);
           final courses = dashboardRecords(data, ['cours']);
-          final evaluations = dashboardRecords(data, ['evaluations']);
-          final students = dashboardRecords(data, ['eleves']);
+
+          // Les évaluations sont récupérées à partir des cotations existantes.
+          final evaluations = _getEvaluations(notes);
+
+          // Les élèves sont récupérés à partir des cotations de l'évaluation choisie.
+          final students = _getStudents(notes);
 
           debugPrint('Nombre de cotations : ${notes.length}');
           debugPrint('Nombre de cours : ${courses.length}');
@@ -2460,6 +3025,24 @@ class _TeacherGradeEntryPageState extends State<TeacherGradeEntryPage> {
       ),
     );
   }
+}
+
+String _courseClassName(Map<String, dynamic> course) {
+  final classe = _record(course, 'classe');
+
+  if (classe.isNotEmpty) {
+    return dashboardText(
+      classe,
+      ['nom'],
+      fallback: 'Classe non définie',
+    );
+  }
+
+  return dashboardText(
+    course,
+    ['classe'],
+    fallback: 'Classe non définie',
+  );
 }
 
 Map<String, dynamic> _record(Map<String, dynamic>? parent, String key) {

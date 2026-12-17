@@ -51,8 +51,6 @@ class EmploiDuTempsPage extends StatelessWidget {
         return debutA.compareTo(debutB);
       });
 
-    debugPrint('SCHEDULE : ${schedule.first}');
-
     return Scaffold(
       backgroundColor: background,
       appBar: AppBar(
